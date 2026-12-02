@@ -841,7 +841,7 @@ export const DrawStage: React.FC<DrawStageProps> = ({
       {/* Main Theatrical Stage Canvas */}
       <div
         className={`relative flex flex-col justify-between overflow-hidden rounded-2xl border border-slate-800 bg-[#101622] ${
-          isFullscreen ? 'min-h-[calc(100vh-140px)]' : 'min-h-[540px]'
+          isFullscreen ? 'h-[calc(100vh-140px)]' : ''
         }`}
       >
         {/* Subtle Radial Stage Lighting */}
@@ -859,12 +859,12 @@ export const DrawStage: React.FC<DrawStageProps> = ({
         />
 
         <div
-          className={`relative z-10 flex flex-1 flex-col justify-between ${
-            isFullscreen ? 'p-8 lg:p-12' : 'p-6 lg:p-10'
+          className={`relative z-10 flex flex-col ${
+            isFullscreen ? 'min-h-0 flex-1 p-6 lg:p-10' : 'h-[540px] sm:h-[560px] p-5 sm:p-6 lg:p-8'
           }`}
         >
         {/* Top Stage Context Header (Clean unboxed metadata) */}
-        <div className="relative z-10 flex flex-wrap items-center justify-between gap-4 border-b border-slate-800/80 pb-4">
+        <div className="relative z-10 shrink-0 flex flex-wrap items-center justify-between gap-4 border-b border-slate-800/80 pb-4">
           <div className="flex flex-wrap items-center gap-2.5 text-sm">
             <span className="font-display font-semibold text-amber-400">
               {activePrize ? activePrize.name : 'รอบสุ่มรางวัลทั่วไป'}
@@ -887,7 +887,20 @@ export const DrawStage: React.FC<DrawStageProps> = ({
         </div>
 
         {/* Center Stage Content */}
-        <div className="relative z-10 my-auto flex flex-1 flex-col items-center justify-center py-8">
+        <div
+          className={`relative z-10 flex min-h-0 flex-1 flex-col ${
+            phase === 'DRAWING' && participants.length > 0
+              ? 'overflow-hidden pt-3 pb-1'
+              : 'overflow-y-auto py-4'
+          }`}
+        >
+          <div
+            className={`w-full ${
+              phase === 'DRAWING' && participants.length > 0
+                ? 'flex h-full min-h-0 flex-col items-center justify-between'
+                : 'flex min-h-full flex-col items-center justify-center px-3 sm:px-6'
+            }`}
+          >
           {/* Case 1: No participants loaded yet */}
           {participants.length === 0 ? (
             <div className="mx-auto max-w-lg text-center">
@@ -1061,7 +1074,9 @@ export const DrawStage: React.FC<DrawStageProps> = ({
             </div>
           ) : phase === 'DRAWING' ? (
             /* Case 4: Active Exciting Animation */
-            <div className="w-full">
+            <>
+              <div className="min-h-0 w-full flex-1 overflow-y-auto px-2 py-2">
+                <div className="flex min-h-full w-full flex-col items-center justify-center">
               {animationMode === 'slot' && (
                 <div className="mx-auto flex w-full max-w-5xl flex-wrap items-center justify-center gap-5">
                   {slotStrips.map((strip, reelIdx) => {
@@ -1144,52 +1159,47 @@ export const DrawStage: React.FC<DrawStageProps> = ({
                   const gridLayoutClass =
                     total <= 12
                       ? 'max-w-5xl grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4'
-                      : total <= 25
-                        ? 'max-w-5xl grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-5'
+                      : total <= 24
+                        ? 'max-w-6xl grid-cols-2 gap-2.5 sm:grid-cols-4 lg:grid-cols-6'
                         : total <= 48
-                          ? 'max-w-6xl grid-cols-3 gap-2.5 sm:grid-cols-5 lg:grid-cols-6'
+                          ? 'max-w-6xl grid-cols-3 gap-2 sm:grid-cols-6 lg:grid-cols-8'
                           : total <= 96
                             ? 'max-w-7xl grid-cols-4 gap-2 sm:grid-cols-6 lg:grid-cols-8'
                             : 'max-w-7xl grid-cols-4 gap-1.5 sm:grid-cols-6 md:grid-cols-8 lg:grid-cols-10';
 
                   const tileSizeClass =
-                    total <= 25
-                      ? 'min-h-[84px] rounded-xl px-3 py-2.5'
-                      : total <= 48
-                        ? 'min-h-[68px] rounded-xl px-2.5 py-2'
-                        : total <= 96
-                          ? 'min-h-[54px] rounded-lg px-2 py-1.5'
-                          : 'min-h-[46px] rounded-lg px-1.5 py-1';
+                    total <= 12
+                      ? 'min-h-[78px] rounded-xl px-3 py-2.5'
+                      : total <= 24
+                        ? 'min-h-[60px] rounded-xl px-2.5 py-2'
+                        : total <= 48
+                          ? 'min-h-[52px] rounded-xl px-2 py-1.5'
+                          : total <= 96
+                            ? 'min-h-[50px] rounded-lg px-2 py-1.5'
+                            : 'min-h-[44px] rounded-lg px-1.5 py-1';
 
                   const nameSizeClass =
-                    total <= 25
-                      ? 'line-clamp-2 text-sm sm:text-base'
+                    total <= 24
+                      ? 'line-clamp-2 text-sm'
                       : total <= 48
-                        ? 'line-clamp-2 text-xs sm:text-sm'
+                        ? 'line-clamp-1 text-xs sm:text-sm'
                         : total <= 96
                           ? 'line-clamp-1 text-xs'
                           : 'line-clamp-1 text-[11px] sm:text-xs';
 
                   const detailSizeClass =
-                    total <= 25
-                      ? 'mt-1 text-[11px]'
+                    total <= 24
+                      ? 'mt-0.5 text-[11px]'
                       : total <= 96
                         ? 'mt-0.5 text-[10px]'
                         : 'mt-0.5 text-[9px]';
 
-                  const scrollContainerClass =
-                    total > 48
-                      ? isFullscreen
-                        ? 'max-h-[68vh] overflow-y-auto p-1.5'
-                        : 'max-h-[52vh] sm:max-h-[58vh] overflow-y-auto p-1.5'
-                      : 'p-1';
-
                   return (
                     <div className="mx-auto w-full">
-                      <p className="mb-3 text-center text-xs font-medium text-slate-400 tabular-nums">
+                      <p className="mb-2.5 text-center text-xs font-medium text-slate-400 tabular-nums">
                         สปอตไลท์กริด · แสดงรายชื่อผู้มีสิทธิ์ทั้งหมด {total.toLocaleString()} คน
                       </p>
-                      <div className={`mx-auto grid w-full ${gridLayoutClass} ${scrollContainerClass}`}>
+                      <div className={`mx-auto grid w-full p-1 ${gridLayoutClass}`}>
                         {spotlightGrid.map((person, idx) => {
                           const isActive = spotlightActiveIdx === idx;
                           const isWinner = spotlightWinnerIndices.includes(idx);
@@ -1286,8 +1296,11 @@ export const DrawStage: React.FC<DrawStageProps> = ({
                 </div>
               )}
 
-              {/* Drawing Controls / Countdown Footer */}
-              <div className="mt-8 flex flex-col items-center justify-center text-center">
+                </div>
+              </div>
+
+              {/* Drawing Controls / Countdown Footer (always pinned inside fixed stage) */}
+              <div className="mt-4 shrink-0 flex flex-col items-center justify-center text-center">
                 {stopMode === 'manual' ? (
                   <>
                     <button
@@ -1301,7 +1314,7 @@ export const DrawStage: React.FC<DrawStageProps> = ({
                       {isStopping ? 'กำลังชะลอเพื่อล็อกผู้โชคดี...' : 'กดเพื่อหยุดสุ่ม'}
                     </button>
                     {!isStopping && (
-                      <p className="mt-2.5 text-xs text-slate-400">
+                      <p className="mt-2 text-xs text-slate-400">
                         หรือกดปุ่ม Spacebar เพื่อหยุดสุ่มและดูผลรางวัล
                       </p>
                     )}
@@ -1314,7 +1327,7 @@ export const DrawStage: React.FC<DrawStageProps> = ({
                   )
                 )}
               </div>
-            </div>
+            </>
           ) : (
             /* Case 5: REVEALED Winner Celebration */
             <div className="mx-auto flex w-full max-w-4xl flex-col items-center text-center">
@@ -1402,6 +1415,7 @@ export const DrawStage: React.FC<DrawStageProps> = ({
               </p>
             </div>
           )}
+          </div>
         </div>
         </div>
 
