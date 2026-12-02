@@ -711,10 +711,16 @@ export const DrawStage: React.FC<DrawStageProps> = ({
     setActiveWinners([]);
   }, [clearAnimations]);
 
-  // Keyboard shortcut: Spacebar to draw, stop manual spin, or proceed
+  // Keyboard & presenter pointer shortcuts: Spacebar, PageDown, ArrowRight, Enter
   useEffect(() => {
+    const POINTER_CODES = new Set(['Space', 'PageDown', 'ArrowRight', 'Enter', 'NumpadEnter']);
+    const POINTER_KEYS = new Set([' ', 'Spacebar', 'PageDown', 'ArrowRight', 'Enter']);
+
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.code !== 'Space') return;
+      if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (!POINTER_CODES.has(e.code) && !POINTER_KEYS.has(e.key)) return;
+      if (document.querySelector('[role="dialog"]')) return;
+
       const target = e.target as HTMLElement | null;
       if (
         target &&
@@ -725,16 +731,22 @@ export const DrawStage: React.FC<DrawStageProps> = ({
       ) {
         return;
       }
+
       if (phase === 'IDLE' && eligibleParticipants.length > 0 && effectiveDrawCount > 0) {
         e.preventDefault();
+        if (target?.tagName === 'BUTTON') target.blur();
         soundEngine.unlock();
         startDraw();
-      } else if (phase === 'DRAWING' && stopMode === 'manual' && !isStopping) {
+      } else if (phase === 'DRAWING') {
         e.preventDefault();
-        soundEngine.unlock();
-        requestManualStop();
+        if (stopMode === 'manual' && !isStopping) {
+          if (target?.tagName === 'BUTTON') target.blur();
+          soundEngine.unlock();
+          requestManualStop();
+        }
       } else if (phase === 'REVEALED') {
         e.preventDefault();
+        if (target?.tagName === 'BUTTON') target.blur();
         handleResetToIdle();
       }
     };
@@ -1141,7 +1153,7 @@ export const DrawStage: React.FC<DrawStageProps> = ({
                     </div>
                   ) : (
                     <span className="text-xs text-slate-500 dark:text-slate-400">
-                      หมุนต่อเนื่องจนกว่าจะกดปุ่มหยุดหรือ Spacebar
+                      หมุนต่อเนื่องจนกว่าจะกดปุ่มหยุด, Spacebar หรือตัว Pointer
                     </span>
                   )}
                 </div>
@@ -1159,8 +1171,8 @@ export const DrawStage: React.FC<DrawStageProps> = ({
                   </button>
                   <p className="mt-3 text-xs text-slate-500">
                     {stopMode === 'manual'
-                      ? 'กด Spacebar เพื่อเริ่มสุ่ม และกดอีกครั้งเพื่อหยุดรับผล'
-                      : 'หรือกดปุ่ม Spacebar บนคีย์บอร์ดเพื่อเริ่มจับฉลาก'}
+                      ? 'กด Spacebar หรือตัว Pointer เพื่อเริ่มสุ่ม และกดอีกครั้งเพื่อหยุดรับผล'
+                      : 'หรือกด Spacebar / ตัว Pointer (PageDown, ArrowRight, Enter) เพื่อเริ่มจับฉลาก'}
                   </p>
                 </div>
               </div>
@@ -1428,7 +1440,7 @@ export const DrawStage: React.FC<DrawStageProps> = ({
                     </button>
                     {!isStopping && (
                       <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">
-                        หรือกดปุ่ม Spacebar เพื่อหยุดสุ่มและดูผลรางวัล
+                        หรือกด Spacebar / ตัว Pointer เพื่อหยุดสุ่มและดูผลรางวัล
                       </p>
                     )}
                   </>
@@ -1524,7 +1536,7 @@ export const DrawStage: React.FC<DrawStageProps> = ({
                 )}
               </div>
               <p className="mt-3 text-xs text-slate-500">
-                กด Spacebar เพื่อเตรียมสุ่มรอบถัดไป
+                กด Spacebar หรือตัว Pointer เพื่อเตรียมสุ่มรอบถัดไป
               </p>
             </div>
           )}
