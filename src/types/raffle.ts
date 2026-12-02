@@ -42,11 +42,15 @@ export interface ParsedSheetData {
   rawRows: string[][];
 }
 
+export type BannerDisplayMode = 'banner' | 'background';
+
 export interface EventBanner {
   id: string;
   name: string;
   imageDataUrl: string;
   fitMode: 'cover' | 'contain';
+  displayMode?: BannerDisplayMode;
+  bgOpacity?: number;
   addedAt: number;
 }
 

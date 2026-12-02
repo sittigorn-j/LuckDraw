@@ -242,6 +242,22 @@ export const DrawStage: React.FC<DrawStageProps> = ({
     return () => observer.disconnect();
   }, [phase, animationMode, isFullscreen, spotlightGrid.length]);
 
+  const [bgImgError, setBgImgError] = useState(false);
+
+  const activeBanner = useMemo(
+    () => banners.find((b) => b.id === activeBannerId) || null,
+    [banners, activeBannerId]
+  );
+
+  useEffect(() => {
+    setBgImgError(false);
+  }, [activeBanner?.id, activeBanner?.imageDataUrl]);
+
+  const isBackgroundMode = Boolean(
+    activeBanner && !bgImgError && activeBanner.displayMode === 'background'
+  );
+  const bgDimPercent = activeBanner?.bgOpacity ?? 55;
+
   const activePrize = useMemo(
     () => prizes.find((p) => p.id === selectedPrizeId) || null,
     [prizes, selectedPrizeId]
@@ -296,14 +312,19 @@ export const DrawStage: React.FC<DrawStageProps> = ({
 
   const runSlotAnimation = useCallback(
     (winners: Participant[]) => {
-      const rowHeight = winners.length === 1 ? 88 : 72;
+      const rowHeight = winners.length === 1 ? 88 : winners.length > 5 ? 54 : 72;
 
       if (stopMode === 'auto') {
         const durationMs = Math.max(800, Math.min(60000, drawDurationSec * 1000));
         const stripLen = Math.max(36, Math.min(200, Math.round((durationMs / 1000) * 14)));
-        const stagger = winners.length > 1 ? Math.min(480, Math.round(durationMs * 0.14)) : 0;
+        const stagger =
+          winners.length > 1
+            ? winners.length > 5
+              ? Math.min(200, Math.round((durationMs * 0.28) / (winners.length - 1)))
+              : Math.min(480, Math.round(durationMs * 0.14))
+            : 0;
         const builtReels = winners.map((w, idx) =>
-          buildReelStrip(eligibleParticipants, w, stripLen + idx * 5, 5)
+          buildReelStrip(eligibleParticipants, w, stripLen + idx * (winners.length > 5 ? 3 : 5), 5)
         );
         const strips = builtReels.map((r) => r.strip);
         const startOffsets = builtReels.map((r) => r.startIndex * rowHeight);
@@ -544,6 +565,8 @@ export const DrawStage: React.FC<DrawStageProps> = ({
       );
       setCardFlipped(winners.map(() => false));
 
+      const flipStepMs = winners.length > 5 ? 160 : 340;
+
       const revealCards = () => {
         setCardDisplayNames(winners);
         winners.forEach((_, idx) => {
@@ -554,19 +577,19 @@ export const DrawStage: React.FC<DrawStageProps> = ({
               return next;
             });
             soundEngine.playLock(idx);
-          }, 180 + idx * 340);
+          }, 180 + idx * flipStepMs);
           timersRef.current.push(flipTimer);
         });
 
         const doneTimer = window.setTimeout(() => {
           finishDraw(winners);
-        }, 180 + winners.length * 340 + 380);
+        }, 180 + winners.length * flipStepMs + 380);
         timersRef.current.push(doneTimer);
       };
 
       if (stopMode === 'auto') {
         const durationMs = Math.max(800, Math.min(60000, drawDurationSec * 1000));
-        const flipReserve = Math.min(durationMs * 0.45, 180 + winners.length * 340);
+        const flipReserve = Math.min(durationMs * 0.45, 180 + winners.length * flipStepMs);
         const shuffleBudget = Math.max(500, durationMs - flipReserve);
         const maxTicks = Math.max(8, Math.min(90, Math.round(shuffleBudget / 105)));
 
@@ -763,7 +786,7 @@ export const DrawStage: React.FC<DrawStageProps> = ({
     handleResetToIdle,
   ]);
 
-  const slotRowHeight = activeWinners.length === 1 ? 88 : 72;
+  const slotRowHeight = activeWinners.length === 1 ? 88 : activeWinners.length > 5 ? 54 : 72;
 
   return (
     <div className="flex flex-col gap-6">
@@ -795,7 +818,7 @@ export const DrawStage: React.FC<DrawStageProps> = ({
           <div className="flex shrink-0 items-center gap-1.5">
             <span className="text-xs text-slate-500 whitespace-nowrap dark:text-slate-400">สุ่มครั้งละ</span>
             <div className="inline-flex rounded-lg border border-slate-200 bg-slate-100 p-0.5 dark:border-slate-800 dark:bg-[#0B0F17]">
-              {[1, 2, 3, 5].map((num) => (
+              {[1, 2, 3, 5, 10].map((num) => (
                 <button
                   key={num}
                   type="button"
@@ -949,9 +972,36 @@ export const DrawStage: React.FC<DrawStageProps> = ({
           isFullscreen ? 'h-[calc(100vh-140px)]' : ''
         }`}
       >
+        {/* Full-Stage Background Image Layer */}
+        {isBackgroundMode && activeBanner && (
+          <div
+            className="pointer-events-none absolute inset-0 z-0 overflow-hidden"
+            aria-hidden="true"
+          >
+            <img
+              src={activeBanner.imageDataUrl}
+              alt=""
+              referrerPolicy="no-referrer"
+              onError={() => setBgImgError(true)}
+              className={`h-full w-full ${
+                activeBanner.fitMode === 'contain' ? 'object-contain' : 'object-cover'
+              }`}
+            />
+            <div
+              className="absolute inset-0 transition-colors duration-200"
+              style={{
+                backgroundColor:
+                  themeMode === 'dark'
+                    ? `rgba(11, 15, 23, ${bgDimPercent / 100})`
+                    : `rgba(255, 255, 255, ${bgDimPercent / 100})`,
+              }}
+            />
+          </div>
+        )}
+
         {/* Subtle Radial Stage Lighting */}
         <div
-          className="pointer-events-none absolute inset-0"
+          className="pointer-events-none absolute inset-0 z-0"
           style={{
             background:
               phase === 'REVEALED'
@@ -969,22 +1019,46 @@ export const DrawStage: React.FC<DrawStageProps> = ({
           }`}
         >
         {/* Top Stage Context Header (Clean unboxed metadata) */}
-        <div className="relative z-10 shrink-0 flex flex-wrap items-center justify-between gap-4 border-b border-slate-200 pb-4 dark:border-slate-800/80">
+        <div
+          className={`relative z-10 shrink-0 flex flex-wrap items-center justify-between gap-4 border-b pb-4 ${
+            isBackgroundMode
+              ? 'border-slate-300/60 dark:border-white/15'
+              : 'border-slate-200 dark:border-slate-800/80'
+          }`}
+        >
           <div className="flex flex-wrap items-center gap-2.5 text-sm">
-            <span className="font-display font-semibold text-amber-600 dark:text-amber-400">
+            <span
+              className={`font-display font-semibold ${
+                isBackgroundMode
+                  ? 'text-amber-700 drop-shadow-xs dark:text-amber-300'
+                  : 'text-amber-600 dark:text-amber-400'
+              }`}
+            >
               {activePrize ? activePrize.name : 'รอบสุ่มรางวัลทั่วไป'}
             </span>
             {activePrize && (
               <>
                 <span className="text-slate-300 dark:text-slate-600" aria-hidden="true">·</span>
-                <span className="text-slate-500 tabular-nums dark:text-slate-400">
+                <span
+                  className={`tabular-nums ${
+                    isBackgroundMode
+                      ? 'text-slate-700 dark:text-slate-200'
+                      : 'text-slate-500 dark:text-slate-400'
+                  }`}
+                >
                   คงเหลือ {activePrize.remainingQuantity} รางวัล
                 </span>
               </>
             )}
           </div>
 
-          <div className="flex items-center gap-3 text-sm text-slate-500 tabular-nums dark:text-slate-400">
+          <div
+            className={`flex items-center gap-3 text-sm tabular-nums ${
+              isBackgroundMode
+                ? 'font-medium text-slate-800 dark:text-slate-200'
+                : 'text-slate-500 dark:text-slate-400'
+            }`}
+          >
             <span>ผู้มีสิทธิ์ลุ้น {eligibleParticipants.length.toLocaleString()} คน</span>
             <span className="text-slate-300 dark:text-slate-600" aria-hidden="true">/</span>
             <span>ทั้งหมด {participants.length.toLocaleString()} คน</span>
@@ -1015,7 +1089,13 @@ export const DrawStage: React.FC<DrawStageProps> = ({
               <h2 className="font-display text-2xl font-bold text-slate-900 text-balance sm:text-3xl dark:text-white">
                 เริ่มต้นด้วยการนำเข้ารายชื่อผู้ร่วมลุ้น
               </h2>
-              <p className="mt-3 text-sm leading-relaxed text-slate-500 sm:text-base dark:text-slate-400">
+              <p
+                className={`mt-3 text-sm leading-relaxed sm:text-base ${
+                  isBackgroundMode
+                    ? 'text-slate-700 dark:text-slate-200'
+                    : 'text-slate-500 dark:text-slate-400'
+                }`}
+              >
                 อัปโหลดไฟล์ Excel (.xlsx, .xls) หรือ CSV รายชื่อพนักงาน/ผู้เข้าร่วมกิจกรรม
                 ระบบจะแยกคอลัมน์ให้อัตโนมัติและพร้อมจับฉลากทันที
               </p>
@@ -1043,7 +1123,13 @@ export const DrawStage: React.FC<DrawStageProps> = ({
               <h2 className="font-display text-2xl font-bold text-slate-900 text-balance dark:text-white">
                 รายชื่อผู้มีสิทธิ์ลุ้นถูกสุ่มครบทั้งหมดแล้ว
               </h2>
-              <p className="mt-2.5 text-sm text-slate-500 dark:text-slate-400">
+              <p
+                className={`mt-2.5 text-sm ${
+                  isBackgroundMode
+                    ? 'text-slate-700 dark:text-slate-200'
+                    : 'text-slate-500 dark:text-slate-400'
+                }`}
+              >
                 คุณสามารถเพิ่มรายชื่อใหม่ นำเข้าไฟล์เพิ่มเติม หรือปิดตัวเลือก "ตัดชื่อผู้ที่ได้รางวัลแล้ว" เพื่อสุ่มซ้ำได้
               </p>
               <div className="mt-6 flex flex-wrap justify-center gap-3">
@@ -1067,18 +1153,42 @@ export const DrawStage: React.FC<DrawStageProps> = ({
           ) : phase === 'IDLE' ? (
             /* Case 3: Ready to Draw */
             <div className="flex w-full max-w-3xl flex-col items-center text-center">
-              <p className="text-xs font-medium tracking-wider text-slate-500 tabular-nums dark:text-slate-400">
+              <p
+                className={`text-xs font-medium tracking-wider tabular-nums ${
+                  isBackgroundMode
+                    ? 'text-slate-700 dark:text-slate-200'
+                    : 'text-slate-500 dark:text-slate-400'
+                }`}
+              >
                 พร้อมจับฉลากรอบที่ {nextDrawNumber} · สุ่ม {effectiveDrawCount} รางวัล
               </p>
-              <h2 className="mt-3 font-display text-4xl font-bold tracking-tight text-slate-900 text-balance sm:text-5xl lg:text-6xl dark:text-white">
+              <h2
+                className={`mt-3 font-display text-4xl font-bold tracking-tight text-slate-900 text-balance sm:text-5xl lg:text-6xl dark:text-white ${
+                  isBackgroundMode ? 'drop-shadow-xs' : ''
+                }`}
+              >
                 {activePrize ? activePrize.name : 'ใครจะเป็นผู้โชคดี?'}
               </h2>
               {activePrize?.description && (
-                <p className="mt-3 text-base text-slate-500 dark:text-slate-400">{activePrize.description}</p>
+                <p
+                  className={`mt-3 text-base ${
+                    isBackgroundMode
+                      ? 'text-slate-700 dark:text-slate-200'
+                      : 'text-slate-500 dark:text-slate-400'
+                  }`}
+                >
+                  {activePrize.description}
+                </p>
               )}
 
               {/* Ready Preview Strip */}
-              <div className="mt-8 w-full max-w-2xl rounded-2xl border border-slate-200 bg-slate-50/90 px-6 py-6 dark:border-slate-800 dark:bg-[#0B0F17]/90">
+              <div
+                className={`mt-8 w-full max-w-2xl rounded-2xl border px-6 py-6 ${
+                  isBackgroundMode
+                    ? 'border-slate-200/80 bg-white/85 shadow-lg backdrop-blur-md dark:border-slate-700/70 dark:bg-[#0B0F17]/82'
+                    : 'border-slate-200 bg-slate-50/90 dark:border-slate-800 dark:bg-[#0B0F17]/90'
+                }`}
+              >
                 {/* Stop Mode & Duration Settings */}
                 <div className="flex flex-wrap items-center justify-center gap-4 border-b border-slate-200 pb-5 dark:border-slate-800/80">
                   <div className="flex items-center gap-2">
@@ -1195,13 +1305,20 @@ export const DrawStage: React.FC<DrawStageProps> = ({
                   }
                 >
               {animationMode === 'slot' && (
-                <div className="mx-auto flex w-full max-w-5xl flex-wrap items-center justify-center gap-5">
+                <div
+                  className={
+                    slotStrips.length > 5
+                      ? 'mx-auto grid w-full max-w-6xl grid-cols-2 gap-3 sm:grid-cols-5'
+                      : 'mx-auto flex w-full max-w-5xl flex-wrap items-center justify-center gap-5'
+                  }
+                >
                   {slotStrips.map((strip, reelIdx) => {
                     const offset = slotOffsets[reelIdx] || 0;
                     const isLocked = slotLocked[reelIdx];
                     const visibleWindowHeight = slotRowHeight * 3;
                     const centerPad = slotRowHeight;
                     const singleReel = slotStrips.length === 1;
+                    const compactMany = slotStrips.length > 5;
 
                     return (
                       <div
@@ -1210,7 +1327,13 @@ export const DrawStage: React.FC<DrawStageProps> = ({
                           isLocked
                             ? 'border-amber-500 shadow-lg shadow-amber-500/20 dark:border-amber-400'
                             : 'border-slate-300 dark:border-slate-700'
-                        } ${singleReel ? 'w-full max-w-2xl' : 'w-full sm:w-[290px]'}`}
+                        } ${
+                          singleReel
+                            ? 'w-full max-w-2xl'
+                            : compactMany
+                              ? 'w-full'
+                              : 'w-full sm:w-[290px]'
+                        }`}
                         style={{ height: `${visibleWindowHeight}px` }}
                       >
                         {/* Center Golden Target Window */}
@@ -1223,11 +1346,15 @@ export const DrawStage: React.FC<DrawStageProps> = ({
                         />
                         {/* Top & Bottom Fade Gradients */}
                         <div
-                          className="pointer-events-none absolute inset-x-0 top-0 z-10 h-16 bg-gradient-to-b from-slate-50 to-transparent dark:from-[#0B0F17]"
+                          className={`pointer-events-none absolute inset-x-0 top-0 z-10 bg-gradient-to-b from-slate-50 to-transparent dark:from-[#0B0F17] ${
+                            compactMany ? 'h-11' : 'h-16'
+                          }`}
                           aria-hidden="true"
                         />
                         <div
-                          className="pointer-events-none absolute inset-x-0 bottom-0 z-10 h-16 bg-gradient-to-t from-slate-50 to-transparent dark:from-[#0B0F17]"
+                          className={`pointer-events-none absolute inset-x-0 bottom-0 z-10 bg-gradient-to-t from-slate-50 to-transparent dark:from-[#0B0F17] ${
+                            compactMany ? 'h-11' : 'h-16'
+                          }`}
                           aria-hidden="true"
                         />
 
@@ -1244,12 +1371,18 @@ export const DrawStage: React.FC<DrawStageProps> = ({
                             return (
                               <div
                                 key={`${person.id}-${rowIdx}`}
-                                className="flex flex-col items-center justify-center px-4 text-center"
+                                className={`flex flex-col items-center justify-center text-center ${
+                                  compactMany ? 'px-2' : 'px-4'
+                                }`}
                                 style={{ height: `${slotRowHeight}px` }}
                               >
                                 <span
                                   className={`truncate font-display font-bold max-w-full ${
-                                    singleReel ? 'text-2xl sm:text-4xl' : 'text-xl sm:text-2xl'
+                                    singleReel
+                                      ? 'text-2xl sm:text-4xl'
+                                      : compactMany
+                                        ? 'text-sm sm:text-base'
+                                        : 'text-xl sm:text-2xl'
                                   } ${
                                     isLocked && isTargetRow
                                       ? 'text-amber-600 dark:text-amber-300'
@@ -1258,7 +1391,7 @@ export const DrawStage: React.FC<DrawStageProps> = ({
                                 >
                                   {person.name}
                                 </span>
-                                {person.detail && (
+                                {person.detail && !compactMany && (
                                   <span className="mt-0.5 truncate text-xs text-slate-500 max-w-full dark:text-slate-400">
                                     {person.detail}
                                   </span>
@@ -1315,7 +1448,13 @@ export const DrawStage: React.FC<DrawStageProps> = ({
 
                   return (
                     <div className="flex h-full min-h-0 w-full flex-col">
-                      <p className="mb-1.5 shrink-0 text-center text-xs font-medium text-slate-500 tabular-nums dark:text-slate-400">
+                      <p
+                        className={`mb-1.5 shrink-0 text-center text-xs font-medium tabular-nums ${
+                          isBackgroundMode
+                            ? 'text-slate-700 dark:text-slate-200'
+                            : 'text-slate-500 dark:text-slate-400'
+                        }`}
+                      >
                         สปอตไลท์กริด · แสดงรายชื่อผู้มีสิทธิ์ทั้งหมด {spotlightGrid.length.toLocaleString()} คน
                       </p>
                       <div ref={spotlightBoxRef} className="min-h-0 w-full flex-1 p-1">
@@ -1347,7 +1486,9 @@ export const DrawStage: React.FC<DrawStageProps> = ({
                                       ? 'relative z-10 scale-[1.03] border-amber-500 bg-amber-500 text-slate-950 shadow-md shadow-amber-500/30 dark:border-amber-400'
                                       : isTrailing
                                         ? 'border-amber-400/60 bg-amber-50 text-slate-900 dark:border-amber-500/40 dark:bg-amber-500/10 dark:text-slate-100'
-                                        : 'border-slate-200 bg-slate-50 text-slate-700 dark:border-slate-800 dark:bg-[#0B0F17] dark:text-slate-300'
+                                        : isBackgroundMode
+                                          ? 'border-slate-200/80 bg-white/82 text-slate-800 backdrop-blur-[2px] dark:border-slate-700/80 dark:bg-[#0B0F17]/80 dark:text-slate-200'
+                                          : 'border-slate-200 bg-slate-50 text-slate-700 dark:border-slate-800 dark:bg-[#0B0F17] dark:text-slate-300'
                                 }`}
                               >
                                 <span
@@ -1366,15 +1507,26 @@ export const DrawStage: React.FC<DrawStageProps> = ({
                 })()}
 
               {animationMode === 'cards' && (
-                <div className="mx-auto flex w-full max-w-5xl flex-wrap items-center justify-center gap-5">
+                <div
+                  className={
+                    cardDisplayNames.length > 5
+                      ? 'mx-auto grid w-full max-w-6xl grid-cols-2 gap-3 sm:grid-cols-5'
+                      : 'mx-auto flex w-full max-w-5xl flex-wrap items-center justify-center gap-5'
+                  }
+                >
                   {cardDisplayNames.map((person, idx) => {
                     const flipped = cardFlipped[idx];
                     const singleCard = cardDisplayNames.length === 1;
+                    const compactMany = cardDisplayNames.length > 5;
                     return (
                       <div
                         key={idx}
                         className={`perspective-1000 ${
-                          singleCard ? 'h-60 w-full max-w-md' : 'h-48 w-64'
+                          singleCard
+                            ? 'h-60 w-full max-w-md'
+                            : compactMany
+                              ? 'h-36 w-full'
+                              : 'h-48 w-64'
                         }`}
                       >
                         <div
@@ -1383,13 +1535,21 @@ export const DrawStage: React.FC<DrawStageProps> = ({
                           }`}
                         >
                           {/* Front Shuffling Face */}
-                          <div className="backface-hidden absolute inset-0 flex flex-col items-center justify-center rounded-2xl border border-amber-400/60 bg-slate-50 p-6 text-center dark:border-amber-500/40 dark:bg-[#0B0F17]">
+                          <div
+                            className={`backface-hidden absolute inset-0 flex flex-col items-center justify-center rounded-2xl border border-amber-400/60 bg-slate-50 text-center dark:border-amber-500/40 dark:bg-[#0B0F17] ${
+                              compactMany ? 'p-3' : 'p-6'
+                            }`}
+                          >
                             <span className="font-mono text-xs text-amber-600 tabular-nums dark:text-amber-400">
-                              กำลังสับรายชื่อ #{idx + 1}
+                              กำลังสับ #{idx + 1}
                             </span>
                             <div
-                              className={`mt-3 font-display font-bold text-slate-900 dark:text-slate-100 ${
-                                singleCard ? 'text-3xl' : 'text-xl'
+                              className={`mt-2 max-w-full truncate font-display font-bold text-slate-900 dark:text-slate-100 ${
+                                singleCard
+                                  ? 'text-3xl'
+                                  : compactMany
+                                    ? 'text-base'
+                                    : 'text-xl'
                               }`}
                             >
                               {person?.name}
@@ -1397,19 +1557,31 @@ export const DrawStage: React.FC<DrawStageProps> = ({
                           </div>
 
                           {/* Back Revealed Face */}
-                          <div className="backface-hidden rotate-y-180 absolute inset-0 flex flex-col items-center justify-center rounded-2xl border-2 border-amber-500 bg-gradient-to-b from-amber-50 to-white p-6 text-center shadow-xl shadow-amber-500/20 dark:border-amber-400 dark:from-amber-500/20 dark:to-[#0B0F17]">
+                          <div
+                            className={`backface-hidden rotate-y-180 absolute inset-0 flex flex-col items-center justify-center rounded-2xl border-2 border-amber-500 bg-gradient-to-b from-amber-50 to-white text-center shadow-xl shadow-amber-500/20 dark:border-amber-400 dark:from-amber-500/20 dark:to-[#0B0F17] ${
+                              compactMany ? 'p-3' : 'p-6'
+                            }`}
+                          >
                             <span className="font-mono text-xs font-semibold text-amber-700 dark:text-amber-300">
                               ผู้โชคดี #{idx + 1}
                             </span>
                             <div
-                              className={`mt-2 font-display font-bold text-slate-900 dark:text-white ${
-                                singleCard ? 'text-3xl sm:text-4xl' : 'text-xl sm:text-2xl'
+                              className={`mt-1.5 max-w-full truncate font-display font-bold text-slate-900 dark:text-white ${
+                                singleCard
+                                  ? 'text-3xl sm:text-4xl'
+                                  : compactMany
+                                    ? 'text-base sm:text-lg'
+                                    : 'text-xl sm:text-2xl'
                               }`}
                             >
                               {person?.name}
                             </div>
                             {person?.detail && (
-                              <span className="mt-1.5 text-sm text-amber-700/80 dark:text-amber-200/80">
+                              <span
+                                className={`mt-1 max-w-full truncate text-amber-700/80 dark:text-amber-200/80 ${
+                                  compactMany ? 'text-xs' : 'text-sm'
+                                }`}
+                              >
                                 {person.detail}
                               </span>
                             )}
@@ -1439,14 +1611,26 @@ export const DrawStage: React.FC<DrawStageProps> = ({
                       {isStopping ? 'กำลังชะลอเพื่อล็อกผู้โชคดี...' : 'กดเพื่อหยุดสุ่ม'}
                     </button>
                     {!isStopping && (
-                      <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">
+                      <p
+                        className={`mt-2 text-xs ${
+                          isBackgroundMode
+                            ? 'text-slate-700 dark:text-slate-200'
+                            : 'text-slate-500 dark:text-slate-400'
+                        }`}
+                      >
                         หรือกด Spacebar / ตัว Pointer เพื่อหยุดสุ่มและดูผลรางวัล
                       </p>
                     )}
                   </>
                 ) : (
                   remainingSec !== null && (
-                    <p className="font-mono text-xs text-slate-500 tabular-nums dark:text-slate-400">
+                    <p
+                      className={`font-mono text-xs tabular-nums ${
+                        isBackgroundMode
+                          ? 'text-slate-700 dark:text-slate-200'
+                          : 'text-slate-500 dark:text-slate-400'
+                      }`}
+                    >
                       กำลังสุ่มผู้โชคดี · เหลือ {remainingSec.toFixed(1)} วินาที
                     </p>
                   )
@@ -1455,14 +1639,24 @@ export const DrawStage: React.FC<DrawStageProps> = ({
             </>
           ) : (
             /* Case 5: REVEALED Winner Celebration */
-            <div className="mx-auto flex w-full max-w-4xl flex-col items-center text-center">
+            <div
+              className={`mx-auto flex w-full flex-col items-center text-center ${
+                revealedRecords.length > 6 ? 'max-w-6xl' : 'max-w-4xl'
+              }`}
+            >
               <div className="inline-flex items-center gap-2 text-sm font-medium text-amber-600 dark:text-amber-400">
                 <Sparkles className="h-4 w-4" />
                 ขอแสดงความยินดีกับผู้โชคดี
               </div>
 
               {revealedRecords.length === 1 ? (
-                <div className="mt-5 w-full max-w-2xl rounded-2xl border border-amber-400/70 bg-amber-50/40 px-8 py-10 shadow-2xl shadow-amber-500/15 dark:border-amber-400/60 dark:bg-[#0B0F17]">
+                <div
+                  className={`mt-5 w-full max-w-2xl rounded-2xl border px-8 py-10 shadow-2xl shadow-amber-500/15 ${
+                    isBackgroundMode
+                      ? 'border-amber-400/80 bg-white/90 backdrop-blur-md dark:border-amber-400/70 dark:bg-[#0B0F17]/88'
+                      : 'border-amber-400/70 bg-amber-50/40 dark:border-amber-400/60 dark:bg-[#0B0F17]'
+                  }`}
+                >
                   <div className="font-mono text-xs text-slate-500 tabular-nums dark:text-slate-400">
                     ผู้โชคดีลำดับที่ #{revealedRecords[0].drawNumber} · {revealedRecords[0].prizeName}
                   </div>
@@ -1476,35 +1670,58 @@ export const DrawStage: React.FC<DrawStageProps> = ({
                   )}
                 </div>
               ) : (
-                <div className="mt-6 grid w-full grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                <div
+                  className={`grid w-full ${
+                    revealedRecords.length > 6
+                      ? 'mt-4 grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-5'
+                      : 'mt-6 grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3'
+                  }`}
+                >
                   {revealedRecords.map((rec) => {
                     const forfeited = rec.status === 'forfeited';
+                    const compactMany = revealedRecords.length > 6;
                     return (
                       <div
                         key={rec.id}
-                        className={`flex flex-col justify-between rounded-xl border p-5 text-left transition-colors ${
+                        className={`flex flex-col justify-between rounded-xl border text-left transition-colors ${
+                          compactMany ? 'p-3' : 'p-5'
+                        } ${
                           forfeited
                             ? 'border-slate-200 bg-slate-100/70 opacity-55 dark:border-slate-800 dark:bg-[#0B0F17]/50'
-                            : 'border-amber-400/60 bg-amber-50/40 shadow-lg shadow-amber-500/10 dark:border-amber-400/50 dark:bg-[#0B0F17]'
+                            : isBackgroundMode
+                              ? 'border-amber-400/70 bg-white/90 shadow-lg shadow-amber-500/10 backdrop-blur-md dark:border-amber-400/60 dark:bg-[#0B0F17]/88'
+                              : 'border-amber-400/60 bg-amber-50/40 shadow-lg shadow-amber-500/10 dark:border-amber-400/50 dark:bg-[#0B0F17]'
                         }`}
                       >
-                        <div>
+                        <div className="min-w-0">
                           <div className="flex items-center justify-between text-xs text-slate-500 tabular-nums dark:text-slate-400">
                             <span>ลำดับที่ #{rec.drawNumber}</span>
                             {forfeited && <span className="text-rose-500 dark:text-rose-400">สละสิทธิ์</span>}
                           </div>
-                          <h3 className="mt-2 font-display text-xl font-bold text-amber-600 dark:text-amber-300">
+                          <h3
+                            className={`truncate font-display font-bold text-amber-600 dark:text-amber-300 ${
+                              compactMany ? 'mt-1 text-base' : 'mt-2 text-xl'
+                            }`}
+                          >
                             {rec.participantName}
                           </h3>
                           {rec.participantDetail && (
-                            <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">{rec.participantDetail}</p>
+                            <p
+                              className={`truncate text-slate-600 dark:text-slate-400 ${
+                                compactMany ? 'mt-0.5 text-xs' : 'mt-1 text-sm'
+                              }`}
+                            >
+                              {rec.participantDetail}
+                            </p>
                           )}
                         </div>
                         {!forfeited && (
                           <button
                             type="button"
                             onClick={() => handleForfeitAndRedraw(rec.id)}
-                            className="mt-4 self-start text-xs font-medium text-slate-500 underline-offset-4 hover:text-rose-600 hover:underline dark:text-slate-400 dark:hover:text-rose-300"
+                            className={`self-start font-medium text-slate-500 underline-offset-4 hover:text-rose-600 hover:underline dark:text-slate-400 dark:hover:text-rose-300 ${
+                              compactMany ? 'mt-2 text-[11px]' : 'mt-4 text-xs'
+                            }`}
                           >
                             ทำเครื่องหมายสละสิทธิ์
                           </button>
@@ -1516,7 +1733,11 @@ export const DrawStage: React.FC<DrawStageProps> = ({
               )}
 
               {/* Post-Reveal Actions */}
-              <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
+              <div
+                className={`flex flex-wrap items-center justify-center gap-3 ${
+                  revealedRecords.length > 6 ? 'mt-5' : 'mt-8'
+                }`}
+              >
                 <button
                   type="button"
                   onClick={handleResetToIdle}
@@ -1535,7 +1756,13 @@ export const DrawStage: React.FC<DrawStageProps> = ({
                   </button>
                 )}
               </div>
-              <p className="mt-3 text-xs text-slate-500">
+              <p
+                className={`mt-3 text-xs ${
+                  isBackgroundMode
+                    ? 'text-slate-700 dark:text-slate-300'
+                    : 'text-slate-500'
+                }`}
+              >
                 กด Spacebar หรือตัว Pointer เพื่อเตรียมสุ่มรอบถัดไป
               </p>
             </div>
