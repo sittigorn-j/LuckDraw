@@ -184,6 +184,7 @@ export const DrawStage: React.FC<DrawStageProps> = ({
   const [slotTargetIndices, setSlotTargetIndices] = useState<number[]>([]);
   const [slotOffsets, setSlotOffsets] = useState<number[]>([]);
   const [slotLocked, setSlotLocked] = useState<boolean[]>([]);
+  const [slotRowHeight, setSlotRowHeight] = useState<number>(72);
 
   // Spotlight mode state
   const [spotlightGrid, setSpotlightGrid] = useState<Participant[]>([]);
@@ -312,7 +313,19 @@ export const DrawStage: React.FC<DrawStageProps> = ({
 
   const runSlotAnimation = useCallback(
     (winners: Participant[]) => {
-      const rowHeight = winners.length === 1 ? 88 : winners.length > 5 ? 54 : 72;
+      const rowHeight =
+        winners.length === 1
+          ? isFullscreen
+            ? 112
+            : 88
+          : winners.length > 5
+            ? isFullscreen
+              ? 70
+              : 54
+            : isFullscreen
+              ? 88
+              : 72;
+      setSlotRowHeight(rowHeight);
 
       if (stopMode === 'auto') {
         const durationMs = Math.max(800, Math.min(60000, drawDurationSec * 1000));
@@ -444,7 +457,7 @@ export const DrawStage: React.FC<DrawStageProps> = ({
         finishDraw(winners);
       };
     },
-    [eligibleParticipants, finishDraw, stopMode, drawDurationSec]
+    [eligibleParticipants, finishDraw, stopMode, drawDurationSec, isFullscreen]
   );
 
   const runSpotlightAnimation = useCallback(
@@ -785,8 +798,6 @@ export const DrawStage: React.FC<DrawStageProps> = ({
     requestManualStop,
     handleResetToIdle,
   ]);
-
-  const slotRowHeight = activeWinners.length === 1 ? 88 : activeWinners.length > 5 ? 54 : 72;
 
   return (
     <div className="flex flex-col gap-6">
@@ -1308,8 +1319,12 @@ export const DrawStage: React.FC<DrawStageProps> = ({
                 <div
                   className={
                     slotStrips.length > 5
-                      ? 'mx-auto grid w-full max-w-6xl grid-cols-2 gap-3 sm:grid-cols-5'
-                      : 'mx-auto flex w-full max-w-5xl flex-wrap items-center justify-center gap-5'
+                      ? `mx-auto grid w-full grid-cols-2 sm:grid-cols-5 ${
+                          isFullscreen ? 'max-w-[95vw] 2xl:max-w-[1720px] gap-4' : 'max-w-6xl gap-3'
+                        }`
+                      : `mx-auto flex w-full flex-wrap items-center justify-center ${
+                          isFullscreen ? 'max-w-[95vw] 2xl:max-w-[1680px] gap-6' : 'max-w-5xl gap-5'
+                        }`
                   }
                 >
                   {slotStrips.map((strip, reelIdx) => {
@@ -1329,10 +1344,14 @@ export const DrawStage: React.FC<DrawStageProps> = ({
                             : 'border-slate-300 dark:border-slate-700'
                         } ${
                           singleReel
-                            ? 'w-full max-w-2xl'
+                            ? isFullscreen
+                              ? 'w-full max-w-4xl'
+                              : 'w-full max-w-2xl'
                             : compactMany
                               ? 'w-full'
-                              : 'w-full sm:w-[290px]'
+                              : isFullscreen
+                                ? 'w-full sm:w-[340px]'
+                                : 'w-full sm:w-[290px]'
                         }`}
                         style={{ height: `${visibleWindowHeight}px` }}
                       >
@@ -1372,17 +1391,23 @@ export const DrawStage: React.FC<DrawStageProps> = ({
                               <div
                                 key={`${person.id}-${rowIdx}`}
                                 className={`flex flex-col items-center justify-center text-center ${
-                                  compactMany ? 'px-2' : 'px-4'
+                                  compactMany ? 'px-2.5' : 'px-4'
                                 }`}
                                 style={{ height: `${slotRowHeight}px` }}
                               >
                                 <span
                                   className={`truncate font-display font-bold max-w-full ${
                                     singleReel
-                                      ? 'text-2xl sm:text-4xl'
+                                      ? isFullscreen
+                                        ? 'text-3xl sm:text-5xl'
+                                        : 'text-2xl sm:text-4xl'
                                       : compactMany
-                                        ? 'text-sm sm:text-base'
-                                        : 'text-xl sm:text-2xl'
+                                        ? isFullscreen
+                                          ? 'text-lg xl:text-xl'
+                                          : 'text-sm sm:text-base'
+                                        : isFullscreen
+                                          ? 'text-2xl sm:text-3xl'
+                                          : 'text-xl sm:text-2xl'
                                   } ${
                                     isLocked && isTargetRow
                                       ? 'text-amber-600 dark:text-amber-300'
@@ -1391,8 +1416,12 @@ export const DrawStage: React.FC<DrawStageProps> = ({
                                 >
                                   {person.name}
                                 </span>
-                                {person.detail && !compactMany && (
-                                  <span className="mt-0.5 truncate text-xs text-slate-500 max-w-full dark:text-slate-400">
+                                {person.detail && (!compactMany || isFullscreen) && (
+                                  <span
+                                    className={`mt-0.5 truncate text-slate-500 max-w-full dark:text-slate-400 ${
+                                      isFullscreen && !compactMany ? 'text-sm' : 'text-xs'
+                                    }`}
+                                  >
                                     {person.detail}
                                   </span>
                                 )}
@@ -1510,8 +1539,12 @@ export const DrawStage: React.FC<DrawStageProps> = ({
                 <div
                   className={
                     cardDisplayNames.length > 5
-                      ? 'mx-auto grid w-full max-w-6xl grid-cols-2 gap-3 sm:grid-cols-5'
-                      : 'mx-auto flex w-full max-w-5xl flex-wrap items-center justify-center gap-5'
+                      ? `mx-auto grid w-full grid-cols-2 sm:grid-cols-5 ${
+                          isFullscreen ? 'max-w-[95vw] 2xl:max-w-[1720px] gap-4' : 'max-w-6xl gap-3'
+                        }`
+                      : `mx-auto flex w-full flex-wrap items-center justify-center ${
+                          isFullscreen ? 'max-w-[95vw] 2xl:max-w-[1680px] gap-6' : 'max-w-5xl gap-5'
+                        }`
                   }
                 >
                   {cardDisplayNames.map((person, idx) => {
@@ -1523,10 +1556,16 @@ export const DrawStage: React.FC<DrawStageProps> = ({
                         key={idx}
                         className={`perspective-1000 ${
                           singleCard
-                            ? 'h-60 w-full max-w-md'
+                            ? isFullscreen
+                              ? 'h-72 w-full max-w-xl'
+                              : 'h-60 w-full max-w-md'
                             : compactMany
-                              ? 'h-36 w-full'
-                              : 'h-48 w-64'
+                              ? isFullscreen
+                                ? 'h-44 xl:h-52 w-full'
+                                : 'h-36 w-full'
+                              : isFullscreen
+                                ? 'h-56 w-80'
+                                : 'h-48 w-64'
                         }`}
                       >
                         <div
@@ -1546,10 +1585,16 @@ export const DrawStage: React.FC<DrawStageProps> = ({
                             <div
                               className={`mt-2 max-w-full truncate font-display font-bold text-slate-900 dark:text-slate-100 ${
                                 singleCard
-                                  ? 'text-3xl'
+                                  ? isFullscreen
+                                    ? 'text-4xl'
+                                    : 'text-3xl'
                                   : compactMany
-                                    ? 'text-base'
-                                    : 'text-xl'
+                                    ? isFullscreen
+                                      ? 'text-xl xl:text-2xl'
+                                      : 'text-base'
+                                    : isFullscreen
+                                      ? 'text-2xl'
+                                      : 'text-xl'
                               }`}
                             >
                               {person?.name}
@@ -1559,27 +1604,43 @@ export const DrawStage: React.FC<DrawStageProps> = ({
                           {/* Back Revealed Face */}
                           <div
                             className={`backface-hidden rotate-y-180 absolute inset-0 flex flex-col items-center justify-center rounded-2xl border-2 border-amber-500 bg-gradient-to-b from-amber-50 to-white text-center shadow-xl shadow-amber-500/20 dark:border-amber-400 dark:from-amber-500/20 dark:to-[#0B0F17] ${
-                              compactMany ? 'p-3' : 'p-6'
+                              compactMany ? (isFullscreen ? 'p-4' : 'p-3') : 'p-6'
                             }`}
                           >
-                            <span className="font-mono text-xs font-semibold text-amber-700 dark:text-amber-300">
+                            <span
+                              className={`font-mono font-semibold text-amber-700 dark:text-amber-300 ${
+                                isFullscreen ? 'text-sm' : 'text-xs'
+                              }`}
+                            >
                               ผู้โชคดี #{idx + 1}
                             </span>
                             <div
                               className={`mt-1.5 max-w-full truncate font-display font-bold text-slate-900 dark:text-white ${
                                 singleCard
-                                  ? 'text-3xl sm:text-4xl'
+                                  ? isFullscreen
+                                    ? 'text-4xl sm:text-5xl'
+                                    : 'text-3xl sm:text-4xl'
                                   : compactMany
-                                    ? 'text-base sm:text-lg'
-                                    : 'text-xl sm:text-2xl'
+                                    ? isFullscreen
+                                      ? 'text-xl xl:text-3xl'
+                                      : 'text-base sm:text-lg'
+                                    : isFullscreen
+                                      ? 'text-2xl sm:text-3xl'
+                                      : 'text-xl sm:text-2xl'
                               }`}
                             >
                               {person?.name}
                             </div>
                             {person?.detail && (
                               <span
-                                className={`mt-1 max-w-full truncate text-amber-700/80 dark:text-amber-200/80 ${
-                                  compactMany ? 'text-xs' : 'text-sm'
+                                className={`mt-1 max-w-full text-amber-700/80 dark:text-amber-200/80 ${
+                                  isFullscreen
+                                    ? compactMany
+                                      ? 'line-clamp-2 text-sm xl:text-base'
+                                      : 'text-base'
+                                    : compactMany
+                                      ? 'truncate text-xs'
+                                      : 'truncate text-sm'
                                 }`}
                               >
                                 {person.detail}
@@ -1641,30 +1702,58 @@ export const DrawStage: React.FC<DrawStageProps> = ({
             /* Case 5: REVEALED Winner Celebration */
             <div
               className={`mx-auto flex w-full flex-col items-center text-center ${
-                revealedRecords.length > 6 ? 'max-w-6xl' : 'max-w-4xl'
+                isFullscreen
+                  ? revealedRecords.length > 6
+                    ? 'max-w-[95vw] 2xl:max-w-[1720px]'
+                    : revealedRecords.length > 1
+                      ? 'max-w-[92vw] 2xl:max-w-[1520px]'
+                      : 'max-w-5xl'
+                  : revealedRecords.length > 6
+                    ? 'max-w-6xl'
+                    : 'max-w-4xl'
               }`}
             >
-              <div className="inline-flex items-center gap-2 text-sm font-medium text-amber-600 dark:text-amber-400">
-                <Sparkles className="h-4 w-4" />
+              <div
+                className={`inline-flex items-center gap-2 font-medium text-amber-600 dark:text-amber-400 ${
+                  isFullscreen ? 'text-base sm:text-lg font-semibold' : 'text-sm'
+                }`}
+              >
+                <Sparkles className={isFullscreen ? 'h-5 w-5' : 'h-4 w-4'} />
                 ขอแสดงความยินดีกับผู้โชคดี
               </div>
 
               {revealedRecords.length === 1 ? (
                 <div
-                  className={`mt-5 w-full max-w-2xl rounded-2xl border px-8 py-10 shadow-2xl shadow-amber-500/15 ${
+                  className={`mt-5 w-full rounded-2xl border shadow-2xl shadow-amber-500/15 ${
+                    isFullscreen ? 'max-w-4xl px-10 py-12 lg:px-14 lg:py-16' : 'max-w-2xl px-8 py-10'
+                  } ${
                     isBackgroundMode
                       ? 'border-amber-400/80 bg-white/90 backdrop-blur-md dark:border-amber-400/70 dark:bg-[#0B0F17]/88'
                       : 'border-amber-400/70 bg-amber-50/40 dark:border-amber-400/60 dark:bg-[#0B0F17]'
                   }`}
                 >
-                  <div className="font-mono text-xs text-slate-500 tabular-nums dark:text-slate-400">
+                  <div
+                    className={`font-mono text-slate-500 tabular-nums dark:text-slate-400 ${
+                      isFullscreen ? 'text-sm sm:text-base' : 'text-xs'
+                    }`}
+                  >
                     ผู้โชคดีลำดับที่ #{revealedRecords[0].drawNumber} · {revealedRecords[0].prizeName}
                   </div>
-                  <h2 className="mt-3 font-display text-4xl font-bold tracking-tight text-amber-600 text-balance sm:text-5xl lg:text-6xl dark:text-amber-300">
+                  <h2
+                    className={`mt-3 font-display font-bold tracking-tight text-amber-600 text-balance dark:text-amber-300 ${
+                      isFullscreen
+                        ? 'text-5xl sm:text-7xl lg:text-8xl'
+                        : 'text-4xl sm:text-5xl lg:text-6xl'
+                    }`}
+                  >
                     {revealedRecords[0].participantName}
                   </h2>
                   {revealedRecords[0].participantDetail && (
-                    <p className="mt-3 text-lg text-slate-700 dark:text-slate-300">
+                    <p
+                      className={`mt-4 text-slate-700 dark:text-slate-200 ${
+                        isFullscreen ? 'text-xl sm:text-2xl lg:text-3xl' : 'text-lg'
+                      }`}
+                    >
                       {revealedRecords[0].participantDetail}
                     </p>
                   )}
@@ -1673,8 +1762,12 @@ export const DrawStage: React.FC<DrawStageProps> = ({
                 <div
                   className={`grid w-full ${
                     revealedRecords.length > 6
-                      ? 'mt-4 grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-5'
-                      : 'mt-6 grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3'
+                      ? isFullscreen
+                        ? 'mt-6 grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-5 lg:gap-5'
+                        : 'mt-4 grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-5'
+                      : isFullscreen
+                        ? 'mt-7 grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3'
+                        : 'mt-6 grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3'
                   }`}
                 >
                   {revealedRecords.map((rec) => {
@@ -1684,7 +1777,13 @@ export const DrawStage: React.FC<DrawStageProps> = ({
                       <div
                         key={rec.id}
                         className={`flex flex-col justify-between rounded-xl border text-left transition-colors ${
-                          compactMany ? 'p-3' : 'p-5'
+                          compactMany
+                            ? isFullscreen
+                              ? 'p-4 xl:p-6'
+                              : 'p-3'
+                            : isFullscreen
+                              ? 'p-6 lg:p-7'
+                              : 'p-5'
                         } ${
                           forfeited
                             ? 'border-slate-200 bg-slate-100/70 opacity-55 dark:border-slate-800 dark:bg-[#0B0F17]/50'
@@ -1694,21 +1793,37 @@ export const DrawStage: React.FC<DrawStageProps> = ({
                         }`}
                       >
                         <div className="min-w-0">
-                          <div className="flex items-center justify-between text-xs text-slate-500 tabular-nums dark:text-slate-400">
+                          <div
+                            className={`flex items-center justify-between text-slate-500 tabular-nums dark:text-slate-400 ${
+                              isFullscreen ? 'text-xs xl:text-sm' : 'text-xs'
+                            }`}
+                          >
                             <span>ลำดับที่ #{rec.drawNumber}</span>
                             {forfeited && <span className="text-rose-500 dark:text-rose-400">สละสิทธิ์</span>}
                           </div>
                           <h3
-                            className={`truncate font-display font-bold text-amber-600 dark:text-amber-300 ${
-                              compactMany ? 'mt-1 text-base' : 'mt-2 text-xl'
+                            className={`font-display font-bold text-amber-600 dark:text-amber-300 ${
+                              compactMany
+                                ? isFullscreen
+                                  ? 'mt-1.5 truncate text-2xl sm:text-3xl xl:text-4xl'
+                                  : 'mt-1 truncate text-base'
+                                : isFullscreen
+                                  ? 'mt-2.5 text-3xl sm:text-4xl xl:text-5xl leading-tight'
+                                  : 'mt-2 truncate text-xl'
                             }`}
                           >
                             {rec.participantName}
                           </h3>
                           {rec.participantDetail && (
                             <p
-                              className={`truncate text-slate-600 dark:text-slate-400 ${
-                                compactMany ? 'mt-0.5 text-xs' : 'mt-1 text-sm'
+                              className={`text-slate-600 dark:text-slate-300 ${
+                                compactMany
+                                  ? isFullscreen
+                                    ? 'mt-1.5 line-clamp-2 text-sm sm:text-base xl:text-lg leading-snug'
+                                    : 'mt-0.5 truncate text-xs'
+                                  : isFullscreen
+                                    ? 'mt-2 line-clamp-2 text-base sm:text-lg xl:text-xl leading-snug'
+                                    : 'mt-1 truncate text-sm'
                               }`}
                             >
                               {rec.participantDetail}
@@ -1720,7 +1835,13 @@ export const DrawStage: React.FC<DrawStageProps> = ({
                             type="button"
                             onClick={() => handleForfeitAndRedraw(rec.id)}
                             className={`self-start font-medium text-slate-500 underline-offset-4 hover:text-rose-600 hover:underline dark:text-slate-400 dark:hover:text-rose-300 ${
-                              compactMany ? 'mt-2 text-[11px]' : 'mt-4 text-xs'
+                              compactMany
+                                ? isFullscreen
+                                  ? 'mt-3 text-xs'
+                                  : 'mt-2 text-[11px]'
+                                : isFullscreen
+                                  ? 'mt-5 text-xs sm:text-sm'
+                                  : 'mt-4 text-xs'
                             }`}
                           >
                             ทำเครื่องหมายสละสิทธิ์
@@ -1735,13 +1856,19 @@ export const DrawStage: React.FC<DrawStageProps> = ({
               {/* Post-Reveal Actions */}
               <div
                 className={`flex flex-wrap items-center justify-center gap-3 ${
-                  revealedRecords.length > 6 ? 'mt-5' : 'mt-8'
+                  isFullscreen
+                    ? 'mt-7'
+                    : revealedRecords.length > 6
+                      ? 'mt-5'
+                      : 'mt-8'
                 }`}
               >
                 <button
                   type="button"
                   onClick={handleResetToIdle}
-                  className="inline-flex items-center gap-2 rounded-xl bg-amber-500 px-6 py-3 text-sm font-semibold text-slate-950 whitespace-nowrap shrink-0 transition-colors hover:bg-amber-400"
+                  className={`inline-flex items-center gap-2 rounded-xl bg-amber-500 font-semibold text-slate-950 whitespace-nowrap shrink-0 transition-colors hover:bg-amber-400 ${
+                    isFullscreen ? 'px-7 py-3.5 text-base' : 'px-6 py-3 text-sm'
+                  }`}
                 >
                   จับรางวัลรอบถัดไป
                 </button>
@@ -1749,7 +1876,9 @@ export const DrawStage: React.FC<DrawStageProps> = ({
                   <button
                     type="button"
                     onClick={() => handleForfeitAndRedraw()}
-                    className="inline-flex items-center gap-2 rounded-xl border border-slate-300 bg-white px-5 py-3 text-sm font-medium text-slate-700 whitespace-nowrap shrink-0 transition-colors hover:border-rose-500/60 hover:text-rose-600 dark:border-slate-700 dark:bg-[#0B0F17] dark:text-slate-200 dark:hover:text-rose-200"
+                    className={`inline-flex items-center gap-2 rounded-xl border border-slate-300 bg-white font-medium text-slate-700 whitespace-nowrap shrink-0 transition-colors hover:border-rose-500/60 hover:text-rose-600 dark:border-slate-700 dark:bg-[#0B0F17] dark:text-slate-200 dark:hover:text-rose-200 ${
+                      isFullscreen ? 'px-6 py-3.5 text-base' : 'px-5 py-3 text-sm'
+                    }`}
                   >
                     <RotateCcw className="h-4 w-4" />
                     สละสิทธิ์ &amp; สุ่มใหม่ทันที
