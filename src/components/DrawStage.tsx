@@ -1323,7 +1323,7 @@ export const DrawStage: React.FC<DrawStageProps> = ({
                           isFullscreen ? 'max-w-[95vw] 2xl:max-w-[1720px] gap-4' : 'max-w-6xl gap-3'
                         }`
                       : `mx-auto flex w-full flex-wrap items-center justify-center ${
-                          isFullscreen ? 'max-w-[95vw] 2xl:max-w-[1680px] gap-6' : 'max-w-5xl gap-5'
+                          isFullscreen ? 'max-w-[92vw] xl:max-w-[1200px] gap-6' : 'max-w-[980px] gap-5'
                         }`
                   }
                 >
@@ -1350,8 +1350,8 @@ export const DrawStage: React.FC<DrawStageProps> = ({
                             : compactMany
                               ? 'w-full'
                               : isFullscreen
-                                ? 'w-full sm:w-[340px]'
-                                : 'w-full sm:w-[290px]'
+                                ? 'w-full sm:w-[calc(50%-0.75rem)] lg:w-[calc(33.333%-1.1rem)]'
+                                : 'w-full sm:w-[calc(50%-0.65rem)] lg:w-[calc(33.333%-0.9rem)]'
                         }`}
                         style={{ height: `${visibleWindowHeight}px` }}
                       >
@@ -1396,7 +1396,7 @@ export const DrawStage: React.FC<DrawStageProps> = ({
                                 style={{ height: `${slotRowHeight}px` }}
                               >
                                 <span
-                                  className={`truncate font-display font-bold max-w-full ${
+                                  className={`truncate leading-tight font-display font-bold max-w-full ${
                                     singleReel
                                       ? isFullscreen
                                         ? 'text-3xl sm:text-5xl'
@@ -1552,7 +1552,7 @@ export const DrawStage: React.FC<DrawStageProps> = ({
                           isFullscreen ? 'max-w-[95vw] 2xl:max-w-[1720px] gap-4' : 'max-w-6xl gap-3'
                         }`
                       : `mx-auto flex w-full flex-wrap items-center justify-center ${
-                          isFullscreen ? 'max-w-[95vw] 2xl:max-w-[1680px] gap-6' : 'max-w-5xl gap-5'
+                          isFullscreen ? 'max-w-[92vw] xl:max-w-[1200px] gap-6' : 'max-w-[980px] gap-5'
                         }`
                   }
                 >
@@ -1573,8 +1573,8 @@ export const DrawStage: React.FC<DrawStageProps> = ({
                                 ? 'h-44 xl:h-52 w-full'
                                 : 'h-36 w-full'
                               : isFullscreen
-                                ? 'h-56 w-80'
-                                : 'h-48 w-64'
+                                ? 'h-56 w-full sm:w-[calc(50%-0.75rem)] lg:w-[calc(33.333%-1.1rem)]'
+                                : 'h-48 w-full sm:w-[calc(50%-0.65rem)] lg:w-[calc(33.333%-0.9rem)]'
                         }`}
                       >
                         <div
@@ -1793,14 +1793,14 @@ export const DrawStage: React.FC<DrawStageProps> = ({
                 </div>
               ) : (
                 <div
-                  className={`grid w-full ${
+                  className={`flex w-full flex-wrap justify-center ${
                     revealedRecords.length > 6
                       ? isFullscreen
-                        ? 'mt-6 grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-5 lg:gap-5'
-                        : 'mt-4 grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-5'
+                        ? 'mt-6 gap-4 lg:gap-5'
+                        : 'mt-4 gap-2.5'
                       : isFullscreen
-                        ? 'mt-7 grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3'
-                        : 'mt-6 grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3'
+                        ? 'mt-7 gap-5'
+                        : 'mt-6 gap-4'
                   }`}
                 >
                   {revealedRecords.map((rec) => {
@@ -1809,14 +1809,14 @@ export const DrawStage: React.FC<DrawStageProps> = ({
                     return (
                       <div
                         key={rec.id}
-                        className={`flex flex-col justify-between rounded-xl border text-left transition-colors ${
+                        className={`flex flex-col items-center justify-between rounded-xl border text-center transition-colors ${
                           compactMany
                             ? isFullscreen
-                              ? 'p-4 xl:p-6'
-                              : 'p-3'
+                              ? 'w-[calc(50%-0.5rem)] sm:w-[calc(33.333%-0.7rem)] lg:w-[calc(20%-1rem)] p-4 xl:p-6'
+                              : 'w-[calc(50%-0.35rem)] sm:w-[calc(33.333%-0.45rem)] lg:w-[calc(20%-0.5rem)] p-3'
                             : isFullscreen
-                              ? 'p-6 lg:p-7'
-                              : 'p-5'
+                              ? 'w-full sm:w-[calc(50%-0.625rem)] lg:w-[calc(33.333%-0.85rem)] p-6 lg:p-7'
+                              : 'w-full sm:w-[calc(50%-0.5rem)] lg:w-[calc(33.333%-0.67rem)] p-5'
                         } ${
                           forfeited
                             ? 'border-slate-200 bg-slate-100/70 opacity-55 dark:border-slate-800 dark:bg-[#0B0F17]/50'
@@ -1825,9 +1825,9 @@ export const DrawStage: React.FC<DrawStageProps> = ({
                               : 'border-amber-400/60 bg-amber-50/40 shadow-lg shadow-amber-500/10 dark:border-amber-400/50 dark:bg-[#0B0F17]'
                         }`}
                       >
-                        <div className="min-w-0">
+                        <div className="w-full min-w-0">
                           <div
-                            className={`flex items-center justify-between text-slate-500 tabular-nums dark:text-slate-400 ${
+                            className={`flex flex-wrap items-center justify-center gap-2 text-slate-500 tabular-nums dark:text-slate-400 ${
                               isFullscreen ? 'text-xs xl:text-sm' : 'text-xs'
                             }`}
                           >
@@ -1882,7 +1882,7 @@ export const DrawStage: React.FC<DrawStageProps> = ({
                           <button
                             type="button"
                             onClick={() => handleForfeitAndRedraw(rec.id)}
-                            className={`self-start font-medium text-slate-500 underline-offset-4 hover:text-rose-600 hover:underline dark:text-slate-400 dark:hover:text-rose-300 ${
+                            className={`self-center font-medium text-slate-500 underline-offset-4 hover:text-rose-600 hover:underline dark:text-slate-400 dark:hover:text-rose-300 ${
                               compactMany
                                 ? isFullscreen
                                   ? 'mt-3 text-xs'
