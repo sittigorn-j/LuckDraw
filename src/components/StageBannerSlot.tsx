@@ -136,12 +136,12 @@ export const StageBannerSlot: React.FC<StageBannerSlotProps> = ({
       />
 
       {errorMsg && (
-        <div className="mx-6 mb-3 flex items-center justify-between rounded-lg border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-xs text-rose-200 lg:mx-10">
+        <div className="mx-6 mb-3 flex items-center justify-between rounded-lg border border-rose-500/40 bg-rose-50 px-3 py-2 text-xs text-rose-700 lg:mx-10 dark:bg-rose-500/10 dark:text-rose-200">
           <span>{errorMsg}</span>
           <button
             type="button"
             onClick={() => setErrorMsg(null)}
-            className="text-rose-300 hover:text-white"
+            className="text-rose-500 hover:text-rose-700 dark:text-rose-300 dark:hover:text-white"
             aria-label="ปิดข้อความแจ้งเตือน"
           >
             <X className="h-3.5 w-3.5" />
@@ -151,7 +151,7 @@ export const StageBannerSlot: React.FC<StageBannerSlotProps> = ({
 
       {activeBanner && !imgError ? (
         /* Active Event Banner Display — Flush width & natural image height */
-        <div className="group relative w-full overflow-hidden border-t border-slate-800/80 bg-[#0B0F17]">
+        <div className="group relative w-full overflow-hidden border-t border-slate-200 bg-slate-100 dark:border-slate-800/80 dark:bg-[#0B0F17]">
           <img
             src={activeBanner.imageDataUrl}
             alt={activeBanner.name}
@@ -166,7 +166,7 @@ export const StageBannerSlot: React.FC<StageBannerSlotProps> = ({
 
           {/* Unobtrusive Top-Right Controls (fade in on hover, hidden while drawing) */}
           {!isDrawing && (
-            <div className="absolute top-2.5 right-2.5 flex items-center gap-1.5 rounded-lg border border-slate-700/80 bg-[#0B0F17]/90 p-1 opacity-0 backdrop-blur-sm transition-opacity duration-150 group-hover:opacity-100 focus-within:opacity-100">
+            <div className="absolute top-2.5 right-2.5 flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white/95 p-1 opacity-0 shadow-sm backdrop-blur-sm transition-opacity duration-150 group-hover:opacity-100 focus-within:opacity-100 dark:border-slate-700/80 dark:bg-[#0B0F17]/90">
               {banners.length > 1 && (
                 <select
                   value={activeBanner.id}
@@ -175,7 +175,7 @@ export const StageBannerSlot: React.FC<StageBannerSlotProps> = ({
                     onSelectBanner(e.target.value || null);
                   }}
                   aria-label="เปลี่ยนแบนเนอร์กิจกรรม"
-                  className="max-w-[160px] rounded-md bg-[#131924] px-2 py-1 text-xs font-medium text-slate-200 focus:outline-none"
+                  className="max-w-[160px] rounded-md bg-slate-100 px-2 py-1 text-xs font-medium text-slate-800 focus:outline-none dark:bg-[#131924] dark:text-slate-200"
                 >
                   {banners.map((b) => (
                     <option key={b.id} value={b.id}>
@@ -197,7 +197,7 @@ export const StageBannerSlot: React.FC<StageBannerSlotProps> = ({
                     ? 'จำกัดความสูงแบบย่อ (Compact)'
                     : 'ปรับความสูงตามสัดส่วนภาพจริง'
                 }
-                className="inline-flex h-7 items-center gap-1 rounded-md px-2 text-xs text-slate-300 transition-colors hover:bg-slate-800 hover:text-white"
+                className="inline-flex h-7 items-center gap-1 rounded-md px-2 text-xs text-slate-600 transition-colors hover:bg-slate-200 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white"
               >
                 {activeBanner.fitMode === 'cover' ? (
                   <Minimize className="h-3.5 w-3.5" />
@@ -209,7 +209,7 @@ export const StageBannerSlot: React.FC<StageBannerSlotProps> = ({
               <button
                 type="button"
                 onClick={() => setIsManagerOpen(true)}
-                className="inline-flex h-7 items-center gap-1 rounded-md bg-slate-800 px-2.5 text-xs font-medium text-amber-300 whitespace-nowrap shrink-0 transition-colors hover:bg-slate-700"
+                className="inline-flex h-7 items-center gap-1 rounded-md bg-slate-900 px-2.5 text-xs font-medium text-amber-300 whitespace-nowrap shrink-0 transition-colors hover:bg-slate-800 dark:bg-slate-800 dark:hover:bg-slate-700"
               >
                 <SlidersHorizontal className="h-3.5 w-3.5" />
                 เปลี่ยนกิจกรรม
@@ -234,8 +234,8 @@ export const StageBannerSlot: React.FC<StageBannerSlotProps> = ({
             }}
             className={`flex flex-wrap items-center justify-between gap-3 rounded-xl border border-dashed px-4 py-3.5 transition-colors ${
               isDragging
-                ? 'border-amber-400 bg-amber-500/10'
-                : 'border-slate-800 bg-[#0B0F17]/60 hover:border-slate-700'
+                ? 'border-amber-500 bg-amber-50 dark:border-amber-400 dark:bg-amber-500/10'
+                : 'border-slate-300 bg-slate-50/80 hover:border-slate-400 dark:border-slate-800 dark:bg-[#0B0F17]/60 dark:hover:border-slate-700'
             }`}
           >
           <button
@@ -243,11 +243,11 @@ export const StageBannerSlot: React.FC<StageBannerSlotProps> = ({
             onClick={() => fileInputRef.current?.click()}
             className="flex flex-1 items-center gap-3 text-left"
           >
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-slate-800 bg-[#131924] text-amber-400">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-slate-200 bg-white text-amber-500 dark:border-slate-800 dark:bg-[#131924] dark:text-amber-400">
               <ImagePlus className="h-5 w-5" />
             </div>
             <div>
-              <div className="text-sm font-medium text-slate-200">
+              <div className="text-sm font-medium text-slate-800 dark:text-slate-200">
                 ใส่รูปแบนเนอร์กิจกรรม / สปอนเซอร์
               </div>
               <div className="text-xs text-slate-500">
@@ -261,7 +261,7 @@ export const StageBannerSlot: React.FC<StageBannerSlotProps> = ({
               <button
                 type="button"
                 onClick={() => setIsManagerOpen(true)}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-[#131924] px-3 py-1.5 text-xs font-medium text-slate-200 whitespace-nowrap shrink-0 transition-colors hover:border-amber-400/50 hover:text-amber-300"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 whitespace-nowrap shrink-0 transition-colors hover:border-amber-500/50 hover:text-amber-700 dark:border-slate-700 dark:bg-[#131924] dark:text-slate-200 dark:hover:border-amber-400/50 dark:hover:text-amber-300"
               >
                 <SlidersHorizontal className="h-3.5 w-3.5" />
                 เลือกกิจกรรมที่บันทึกไว้ ({banners.length})
@@ -270,7 +270,7 @@ export const StageBannerSlot: React.FC<StageBannerSlotProps> = ({
             <button
               type="button"
               onClick={() => fileInputRef.current?.click()}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-slate-800 px-3 py-1.5 text-xs font-medium text-white whitespace-nowrap shrink-0 transition-colors hover:bg-slate-700"
+              className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-medium text-white whitespace-nowrap shrink-0 transition-colors hover:bg-slate-800 dark:bg-slate-800 dark:hover:bg-slate-700"
             >
               อัปโหลดรูป
             </button>
@@ -282,25 +282,25 @@ export const StageBannerSlot: React.FC<StageBannerSlotProps> = ({
       {/* Event Banner Manager Modal */}
       {isManagerOpen && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm dark:bg-black/75"
           role="dialog"
           aria-modal="true"
           aria-labelledby="banner-manager-title"
         >
-          <div className="flex max-h-[88vh] w-full max-w-2xl flex-col overflow-hidden rounded-xl border border-slate-800 bg-[#131924] text-slate-100 shadow-2xl">
-            <div className="flex items-center justify-between border-b border-slate-800 px-5 py-4">
+          <div className="flex max-h-[88vh] w-full max-w-2xl flex-col overflow-hidden rounded-xl border border-slate-200 bg-white text-slate-900 shadow-2xl dark:border-slate-800 dark:bg-[#131924] dark:text-slate-100">
+            <div className="flex items-center justify-between border-b border-slate-200 px-5 py-4 dark:border-slate-800">
               <div>
-                <h3 id="banner-manager-title" className="font-display text-lg font-semibold text-white">
+                <h3 id="banner-manager-title" className="font-display text-lg font-semibold text-slate-900 dark:text-white">
                   จัดการแบนเนอร์แต่ละกิจกรรม
                 </h3>
-                <p className="mt-0.5 text-xs text-slate-400">
+                <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
                   บันทึกแบนเนอร์ไว้หลายกิจกรรมและสลับใช้งานบนเวทีได้ทันที
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => setIsManagerOpen(false)}
-                className="flex h-9 w-9 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-800 hover:text-white"
+                className="flex h-9 w-9 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-white"
                 aria-label="ปิดหน้าต่างจัดการแบนเนอร์"
               >
                 <X className="h-5 w-5" />
@@ -309,8 +309,8 @@ export const StageBannerSlot: React.FC<StageBannerSlotProps> = ({
 
             <div className="flex-1 space-y-5 overflow-y-auto p-5">
               {/* Upload New Activity Banner */}
-              <div className="rounded-xl border border-slate-800 bg-[#0B0F17] p-4">
-                <label className="mb-2 block text-xs font-medium text-slate-300">
+              <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 dark:border-slate-800 dark:bg-[#0B0F17]">
+                <label className="mb-2 block text-xs font-medium text-slate-700 dark:text-slate-300">
                   เพิ่มแบนเนอร์กิจกรรมใหม่
                 </label>
                 <div className="flex flex-col gap-2.5 sm:flex-row">
@@ -319,7 +319,7 @@ export const StageBannerSlot: React.FC<StageBannerSlotProps> = ({
                     value={uploadEventName}
                     onChange={(e) => setUploadEventName(e.target.value)}
                     placeholder="ชื่อกิจกรรม เช่น งานเลี้ยงปีใหม่ 2026"
-                    className="flex-1 rounded-lg border border-slate-700 bg-[#131924] px-3 py-2 text-sm text-white placeholder:text-slate-500 focus:border-amber-400 focus:outline-none"
+                    className="flex-1 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-amber-500 focus:outline-none dark:border-slate-700 dark:bg-[#131924] dark:text-white dark:placeholder:text-slate-500 dark:focus:border-amber-400"
                   />
                   <button
                     type="button"
@@ -334,12 +334,12 @@ export const StageBannerSlot: React.FC<StageBannerSlotProps> = ({
 
               {/* Saved Banners List */}
               {banners.length === 0 ? (
-                <div className="rounded-xl border border-dashed border-slate-800 py-10 text-center text-sm text-slate-400">
+                <div className="rounded-xl border border-dashed border-slate-300 py-10 text-center text-sm text-slate-500 dark:border-slate-800 dark:text-slate-400">
                   ยังไม่มีแบนเนอร์ที่บันทึกไว้
                 </div>
               ) : (
                 <div className="space-y-3">
-                  <div className="flex items-center justify-between text-xs text-slate-400">
+                  <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
                     <span>แบนเนอร์ที่บันทึกไว้ ({banners.length})</span>
                     {activeBanner && (
                       <button
@@ -348,7 +348,7 @@ export const StageBannerSlot: React.FC<StageBannerSlotProps> = ({
                           onSelectBanner(null);
                           setIsManagerOpen(false);
                         }}
-                        className="inline-flex items-center gap-1 text-slate-400 hover:text-white"
+                        className="inline-flex items-center gap-1 text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white"
                       >
                         <EyeOff className="h-3.5 w-3.5" />
                         ซ่อนแบนเนอร์บนเวที
@@ -365,11 +365,11 @@ export const StageBannerSlot: React.FC<StageBannerSlotProps> = ({
                         key={banner.id}
                         className={`overflow-hidden rounded-xl border transition-colors ${
                           isActive
-                            ? 'border-amber-400/70 bg-[#0B0F17]'
-                            : 'border-slate-800 bg-[#0B0F17]/70'
+                            ? 'border-amber-500/70 bg-amber-50/30 dark:border-amber-400/70 dark:bg-[#0B0F17]'
+                            : 'border-slate-200 bg-slate-50 dark:border-slate-800 dark:bg-[#0B0F17]/70'
                         }`}
                       >
-                        <div className="h-20 w-full border-b border-slate-800/80 bg-[#070A10]">
+                        <div className="h-20 w-full border-b border-slate-200 bg-slate-100 dark:border-slate-800/80 dark:bg-[#070A10]">
                           <img
                             src={banner.imageDataUrl}
                             alt={banner.name}
@@ -397,7 +397,7 @@ export const StageBannerSlot: React.FC<StageBannerSlotProps> = ({
                                   value={editingName}
                                   onChange={(e) => setEditingName(e.target.value)}
                                   autoFocus
-                                  className="w-full rounded-md border border-slate-700 bg-[#131924] px-2.5 py-1 text-xs text-white focus:border-amber-400 focus:outline-none"
+                                  className="w-full rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs text-slate-900 focus:border-amber-500 focus:outline-none dark:border-slate-700 dark:bg-[#131924] dark:text-white dark:focus:border-amber-400"
                                 />
                                 <button
                                   type="submit"
@@ -408,7 +408,7 @@ export const StageBannerSlot: React.FC<StageBannerSlotProps> = ({
                               </form>
                             ) : (
                               <>
-                                <span className="truncate text-sm font-medium text-white">
+                                <span className="truncate text-sm font-medium text-slate-900 dark:text-white">
                                   {banner.name}
                                 </span>
                                 <button
@@ -417,7 +417,7 @@ export const StageBannerSlot: React.FC<StageBannerSlotProps> = ({
                                     setEditingId(banner.id);
                                     setEditingName(banner.name);
                                   }}
-                                  className="rounded p-1 text-slate-500 hover:bg-slate-800 hover:text-slate-200"
+                                  className="rounded p-1 text-slate-400 hover:bg-slate-200 hover:text-slate-700 dark:text-slate-500 dark:hover:bg-slate-800 dark:hover:text-slate-200"
                                   aria-label={`เปลี่ยนชื่อ ${banner.name}`}
                                 >
                                   <Pencil className="h-3.5 w-3.5" />
@@ -434,7 +434,7 @@ export const StageBannerSlot: React.FC<StageBannerSlotProps> = ({
                                   fitMode: banner.fitMode === 'cover' ? 'contain' : 'cover',
                                 })
                               }
-                              className="rounded-md border border-slate-700 px-2.5 py-1 text-xs text-slate-300 hover:border-slate-500 hover:text-white whitespace-nowrap shrink-0"
+                              className="rounded-md border border-slate-300 px-2.5 py-1 text-xs text-slate-600 hover:border-slate-400 hover:text-slate-900 whitespace-nowrap shrink-0 dark:border-slate-700 dark:text-slate-300 dark:hover:border-slate-500 dark:hover:text-white"
                             >
                               {banner.fitMode === 'cover' ? 'ความสูงตามภาพ' : 'ย่อความสูง'}
                             </button>
@@ -448,7 +448,7 @@ export const StageBannerSlot: React.FC<StageBannerSlotProps> = ({
                               }}
                               className={`inline-flex items-center gap-1 rounded-md px-3 py-1 text-xs font-semibold whitespace-nowrap shrink-0 ${
                                 isActive
-                                  ? 'bg-emerald-500/20 text-emerald-300'
+                                  ? 'bg-emerald-500/15 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300'
                                   : 'bg-amber-500 text-slate-950 hover:bg-amber-400'
                               }`}
                             >
@@ -465,7 +465,7 @@ export const StageBannerSlot: React.FC<StageBannerSlotProps> = ({
                             <button
                               type="button"
                               onClick={() => onDeleteBanner(banner.id)}
-                              className="flex h-7 w-7 items-center justify-center rounded-md text-slate-500 hover:bg-rose-500/10 hover:text-rose-400"
+                              className="flex h-7 w-7 items-center justify-center rounded-md text-slate-400 hover:bg-rose-500/10 hover:text-rose-500 dark:text-slate-500 dark:hover:text-rose-400"
                               aria-label={`ลบ ${banner.name}`}
                             >
                               <Trash2 className="h-3.5 w-3.5" />

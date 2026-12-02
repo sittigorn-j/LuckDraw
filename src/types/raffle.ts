@@ -31,6 +31,8 @@ export type DrawAnimationMode = 'slot' | 'spotlight' | 'cards';
 
 export type StopMode = 'auto' | 'manual';
 
+export type ThemeMode = 'light' | 'dark';
+
 export type AppTab = 'stage' | 'participants' | 'prizes' | 'winners';
 
 export interface ParsedSheetData {
@@ -56,4 +58,5 @@ export interface RaffleSettings {
   drawDurationSec: number;
   stopMode: StopMode;
   activeBannerId: string | null;
+  theme?: ThemeMode;
 }

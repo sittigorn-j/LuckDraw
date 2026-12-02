@@ -4,7 +4,7 @@
  */
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Upload } from 'lucide-react';
+import { Moon, Sun, Upload } from 'lucide-react';
 import type {
   AppTab,
   DrawAnimationMode,
@@ -12,6 +12,7 @@ import type {
   Participant,
   Prize,
   StopMode,
+  ThemeMode,
   WinnerRecord,
 } from './types/raffle';
 import { DEFAULT_PRIZES, createSampleParticipants } from './data/sampleData';
@@ -66,6 +67,7 @@ export default function App() {
     drawDurationSec: number;
     stopMode: StopMode;
     activeBannerId: string | null;
+    theme?: ThemeMode;
   }>(STORAGE_KEYS.settings, {
     selectedPrizeId: DEFAULT_PRIZES[0]?.id ?? null,
     drawCount: 1,
@@ -75,6 +77,7 @@ export default function App() {
     drawDurationSec: 3.5,
     stopMode: 'auto',
     activeBannerId: null,
+    theme: 'dark',
   });
 
   const [selectedPrizeId, setSelectedPrizeId] = useState<string | null>(
@@ -99,6 +102,13 @@ export default function App() {
   const [activeBannerId, setActiveBannerId] = useState<string | null>(
     initialSettings.activeBannerId ?? null
   );
+  const [themeMode, setThemeMode] = useState<ThemeMode>(
+    initialSettings.theme === 'light' ? 'light' : 'dark'
+  );
+
+  useEffect(() => {
+    document.documentElement.classList.toggle('dark', themeMode === 'dark');
+  }, [themeMode]);
 
   useEffect(() => {
     try {
@@ -145,6 +155,7 @@ export default function App() {
           drawDurationSec,
           stopMode,
           activeBannerId,
+          theme: themeMode,
         })
       );
     } catch {
@@ -159,6 +170,7 @@ export default function App() {
     drawDurationSec,
     stopMode,
     activeBannerId,
+    themeMode,
   ]);
 
   useEffect(() => {
@@ -419,16 +431,16 @@ export default function App() {
   ];
 
   return (
-    <div className="min-h-screen bg-[#0B0F17] text-slate-100">
+    <div className="min-h-screen bg-[#F5F7FA] text-slate-900 transition-colors duration-150 dark:bg-[#0B0F17] dark:text-slate-100">
       {/* Top Navigation Bar — 3-Zone Contract */}
       {!isFullscreen && (
-        <header className="sticky top-0 z-30 border-b border-slate-800/90 bg-[#0B0F17]/95 backdrop-blur-md">
-          <div className="mx-auto flex max-w-[1380px] items-center justify-between gap-8 px-5 py-3.5 lg:px-8">
+        <header className="sticky top-0 z-30 border-b border-slate-200 bg-white/95 backdrop-blur-md dark:border-slate-800/90 dark:bg-[#0B0F17]/95">
+          <div className="mx-auto flex max-w-[1380px] items-center justify-between gap-4 px-5 py-3.5 lg:gap-8 lg:px-8">
             {/* Zone 1: Brand Wordmark (single text element) */}
             <button
               type="button"
               onClick={() => setActiveTab('stage')}
-              className="font-display text-lg font-bold tracking-tight text-white whitespace-nowrap shrink-0 transition-colors hover:text-amber-300"
+              className="font-display text-lg font-bold tracking-tight text-slate-900 whitespace-nowrap shrink-0 transition-colors hover:text-amber-600 dark:text-white dark:hover:text-amber-300"
             >
               จับฉลากผู้โชคดี
             </button>
@@ -447,8 +459,8 @@ export default function App() {
                     onClick={() => setActiveTab(item.id)}
                     className={`border-b-2 py-1 text-sm font-medium tabular-nums whitespace-nowrap shrink-0 transition-colors ${
                       active
-                        ? 'border-amber-400 text-white'
-                        : 'border-transparent text-slate-400 hover:text-slate-100'
+                        ? 'border-amber-500 text-slate-900 dark:border-amber-400 dark:text-white'
+                        : 'border-transparent text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100'
                     }`}
                   >
                     {item.label}
@@ -457,21 +469,57 @@ export default function App() {
               })}
             </nav>
 
-            {/* Zone 3: 1 Primary Action */}
-            <div className="flex items-center shrink-0">
+            {/* Zone 3: Theme Switcher + Primary Action */}
+            <div className="flex items-center gap-2.5 shrink-0">
+              <div
+                role="group"
+                aria-label="เลือกโหมดสีหน้าจอ"
+                className="inline-flex items-center rounded-lg border border-slate-200 bg-slate-100 p-0.5 dark:border-slate-800 dark:bg-[#131924]"
+              >
+                <button
+                  type="button"
+                  onClick={() => setThemeMode('light')}
+                  aria-pressed={themeMode === 'light'}
+                  title="โหมดกลางวัน"
+                  className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-medium whitespace-nowrap shrink-0 transition-colors ${
+                    themeMode === 'light'
+                      ? 'bg-white text-amber-600 shadow-xs'
+                      : 'text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200'
+                  }`}
+                >
+                  <Sun className="h-3.5 w-3.5" />
+                  <span className="hidden sm:inline">กลางวัน</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setThemeMode('dark')}
+                  aria-pressed={themeMode === 'dark'}
+                  title="โหมดกลางคืน"
+                  className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-medium whitespace-nowrap shrink-0 transition-colors ${
+                    themeMode === 'dark'
+                      ? 'bg-slate-800 text-amber-300 shadow-xs'
+                      : 'text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200'
+                  }`}
+                >
+                  <Moon className="h-3.5 w-3.5" />
+                  <span className="hidden sm:inline">กลางคืน</span>
+                </button>
+              </div>
+
               <button
                 type="button"
                 onClick={() => setIsImportOpen(true)}
                 className="inline-flex items-center gap-2 rounded-lg bg-amber-500 px-4 py-2 text-sm font-semibold text-slate-950 whitespace-nowrap shrink-0 transition-colors hover:bg-amber-400"
               >
                 <Upload className="h-4 w-4" />
-                อัปโหลด Excel / CSV
+                <span className="hidden sm:inline">อัปโหลด Excel / CSV</span>
+                <span className="sm:hidden">นำเข้าไฟล์</span>
               </button>
             </div>
           </div>
 
           {/* Mobile Nav Bar */}
-          <div className="flex items-center gap-4 overflow-x-auto border-t border-slate-800/70 px-5 py-2 md:hidden">
+          <div className="flex items-center gap-4 overflow-x-auto border-t border-slate-200 px-5 py-2 md:hidden dark:border-slate-800/70">
             {navItems.map((item) => {
               const active = activeTab === item.id;
               return (
@@ -480,7 +528,9 @@ export default function App() {
                   type="button"
                   onClick={() => setActiveTab(item.id)}
                   className={`py-1 text-xs font-medium tabular-nums whitespace-nowrap shrink-0 ${
-                    active ? 'text-amber-400' : 'text-slate-400'
+                    active
+                      ? 'text-amber-600 dark:text-amber-400'
+                      : 'text-slate-500 dark:text-slate-400'
                   }`}
                 >
                   {item.label}
@@ -519,6 +569,8 @@ export default function App() {
               onToggleExcludeWinners={setExcludeWinners}
               soundEnabled={soundEnabled}
               onToggleSound={setSoundEnabled}
+              themeMode={themeMode}
+              onChangeThemeMode={setThemeMode}
               isFullscreen={isFullscreen}
               onToggleFullscreen={toggleFullscreen}
               nextDrawNumber={winners.length + 1}
@@ -536,15 +588,15 @@ export default function App() {
 
             {/* Recent Winners Strip below stage (hidden in Fullscreen) */}
             {!isFullscreen && winners.length > 0 && (
-              <section className="rounded-xl border border-slate-800 bg-[#131924] p-5">
-                <div className="flex items-center justify-between gap-4 border-b border-slate-800 pb-3">
-                  <h3 className="font-display text-base font-semibold text-white">
+              <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs dark:border-slate-800 dark:bg-[#131924] dark:shadow-none">
+                <div className="flex items-center justify-between gap-4 border-b border-slate-200 pb-3 dark:border-slate-800">
+                  <h3 className="font-display text-base font-semibold text-slate-900 dark:text-white">
                     ผู้โชคดีล่าสุด
                   </h3>
                   <button
                     type="button"
                     onClick={() => setActiveTab('winners')}
-                    className="text-xs font-medium text-amber-400 hover:underline whitespace-nowrap shrink-0"
+                    className="text-xs font-medium text-amber-600 hover:underline whitespace-nowrap shrink-0 dark:text-amber-400"
                   >
                     ดูทั้งหมดและส่งออกไฟล์ ({winners.length})
                   </button>
@@ -553,18 +605,18 @@ export default function App() {
                   {winners.slice(0, 4).map((rec) => (
                     <div
                       key={rec.id}
-                      className={`rounded-lg border border-slate-800 bg-[#0B0F17] px-4 py-3 ${
+                      className={`rounded-lg border border-slate-200 bg-slate-50 px-4 py-3 dark:border-slate-800 dark:bg-[#0B0F17] ${
                         rec.status === 'forfeited' ? 'opacity-55' : ''
                       }`}
                     >
-                      <div className="flex items-center justify-between text-xs text-slate-400 tabular-nums">
+                      <div className="flex items-center justify-between text-xs text-slate-500 tabular-nums dark:text-slate-400">
                         <span>#{rec.drawNumber}</span>
                         <span>{rec.status === 'forfeited' ? 'สละสิทธิ์' : 'รับรางวัล'}</span>
                       </div>
-                      <div className="mt-1 truncate font-display text-base font-semibold text-amber-300">
+                      <div className="mt-1 truncate font-display text-base font-semibold text-amber-600 dark:text-amber-300">
                         {rec.participantName}
                       </div>
-                      <div className="mt-0.5 truncate text-xs text-slate-400">
+                      <div className="mt-0.5 truncate text-xs text-slate-500 dark:text-slate-400">
                         {rec.prizeName}
                       </div>
                     </div>

@@ -200,26 +200,26 @@ export const ImportModal: React.FC<ImportModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm dark:bg-black/75"
       role="dialog"
       aria-modal="true"
       aria-labelledby="import-modal-title"
     >
-      <div className="flex max-h-[90vh] w-full max-w-3xl flex-col overflow-hidden rounded-xl border border-slate-800 bg-[#131924] text-slate-100 shadow-2xl">
+      <div className="flex max-h-[90vh] w-full max-w-3xl flex-col overflow-hidden rounded-xl border border-slate-200 bg-white text-slate-900 shadow-2xl dark:border-slate-800 dark:bg-[#131924] dark:text-slate-100">
         {/* Header */}
-        <div className="flex items-center justify-between border-b border-slate-800 px-6 py-4">
+        <div className="flex items-center justify-between border-b border-slate-200 px-6 py-4 dark:border-slate-800">
           <div>
-            <h2 id="import-modal-title" className="text-lg font-semibold text-white">
+            <h2 id="import-modal-title" className="text-lg font-semibold text-slate-900 dark:text-white">
               นำเข้ารายชื่อผู้ร่วมลุ้นรางวัล
             </h2>
-            <p className="mt-0.5 text-sm text-slate-400">
+            <p className="mt-0.5 text-sm text-slate-500 dark:text-slate-400">
               รองรับไฟล์ Excel (.xlsx, .xls), CSV (ภาษาไทย UTF-8 / TIS-620) หรือวางรายชื่อโดยตรง
             </p>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="flex h-10 w-10 items-center justify-center rounded-lg text-slate-400 transition-colors hover:bg-slate-800 hover:text-white focus-visible:outline-2 focus-visible:outline-amber-400"
+            className="flex h-10 w-10 items-center justify-center rounded-lg text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-900 focus-visible:outline-2 focus-visible:outline-amber-400 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-white"
             aria-label="ปิดหน้าต่างนำเข้า"
           >
             <X className="h-5 w-5" />
@@ -230,14 +230,14 @@ export const ImportModal: React.FC<ImportModalProps> = ({
         <div className="flex-1 space-y-5 overflow-y-auto p-6">
           {/* Segmented Input Mode + Sample Actions */}
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="inline-flex rounded-lg border border-slate-800 bg-[#0B0F17] p-1">
+            <div className="inline-flex rounded-lg border border-slate-200 bg-slate-100 p-1 dark:border-slate-800 dark:bg-[#0B0F17]">
               <button
                 type="button"
                 onClick={() => setInputTab('file')}
                 className={`inline-flex items-center gap-2 rounded-md px-4 py-2 text-sm font-medium whitespace-nowrap shrink-0 transition-colors ${
                   inputTab === 'file'
                     ? 'bg-amber-500 text-slate-950'
-                    : 'text-slate-300 hover:text-white'
+                    : 'text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white'
                 }`}
               >
                 <FileSpreadsheet className="h-4 w-4" />
@@ -249,7 +249,7 @@ export const ImportModal: React.FC<ImportModalProps> = ({
                 className={`inline-flex items-center gap-2 rounded-md px-4 py-2 text-sm font-medium whitespace-nowrap shrink-0 transition-colors ${
                   inputTab === 'paste'
                     ? 'bg-amber-500 text-slate-950'
-                    : 'text-slate-300 hover:text-white'
+                    : 'text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white'
                 }`}
               >
                 <ClipboardPaste className="h-4 w-4" />
@@ -261,7 +261,7 @@ export const ImportModal: React.FC<ImportModalProps> = ({
               <button
                 type="button"
                 onClick={() => downloadSampleTemplate('xlsx')}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800/60 px-3 py-2 font-medium text-slate-200 whitespace-nowrap shrink-0 transition-colors hover:border-slate-600 hover:bg-slate-800"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-slate-50 px-3 py-2 font-medium text-slate-700 whitespace-nowrap shrink-0 transition-colors hover:border-slate-400 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800/60 dark:text-slate-200 dark:hover:border-slate-600 dark:hover:bg-slate-800"
               >
                 <Download className="h-3.5 w-3.5" />
                 ตัวอย่าง .xlsx
@@ -269,7 +269,7 @@ export const ImportModal: React.FC<ImportModalProps> = ({
               <button
                 type="button"
                 onClick={() => downloadSampleTemplate('csv')}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800/60 px-3 py-2 font-medium text-slate-200 whitespace-nowrap shrink-0 transition-colors hover:border-slate-600 hover:bg-slate-800"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-slate-50 px-3 py-2 font-medium text-slate-700 whitespace-nowrap shrink-0 transition-colors hover:border-slate-400 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800/60 dark:text-slate-200 dark:hover:border-slate-600 dark:hover:bg-slate-800"
               >
                 <Download className="h-3.5 w-3.5" />
                 ตัวอย่าง .csv
@@ -277,7 +277,7 @@ export const ImportModal: React.FC<ImportModalProps> = ({
               <button
                 type="button"
                 onClick={handleLoadSample}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 font-medium text-amber-300 whitespace-nowrap shrink-0 transition-colors hover:bg-amber-500/20"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 font-medium text-amber-700 whitespace-nowrap shrink-0 transition-colors hover:bg-amber-500/20 dark:text-amber-300"
               >
                 ใช้ชุดตัวอย่าง 24 คน
               </button>
@@ -285,8 +285,8 @@ export const ImportModal: React.FC<ImportModalProps> = ({
           </div>
 
           {errorMsg && (
-            <div className="flex items-start gap-3 rounded-lg border border-rose-500/40 bg-rose-500/10 p-3.5 text-sm text-rose-200">
-              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-400" />
+            <div className="flex items-start gap-3 rounded-lg border border-rose-500/40 bg-rose-50 p-3.5 text-sm text-rose-700 dark:bg-rose-500/10 dark:text-rose-200">
+              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-500 dark:text-rose-400" />
               <span>{errorMsg}</span>
             </div>
           )}
@@ -309,8 +309,8 @@ export const ImportModal: React.FC<ImportModalProps> = ({
                 onClick={() => fileInputRef.current?.click()}
                 className={`flex cursor-pointer flex-col items-center justify-center rounded-xl border border-dashed px-6 py-8 text-center transition-colors ${
                   isDragging
-                    ? 'border-amber-400 bg-amber-500/10'
-                    : 'border-slate-700 bg-[#0B0F17]/70 hover:border-slate-500 hover:bg-[#0B0F17]'
+                    ? 'border-amber-500 bg-amber-50 dark:border-amber-400 dark:bg-amber-500/10'
+                    : 'border-slate-300 bg-slate-50/70 hover:border-slate-400 hover:bg-slate-50 dark:border-slate-700 dark:bg-[#0B0F17]/70 dark:hover:border-slate-500 dark:hover:bg-[#0B0F17]'
                 }`}
               >
                 <input
@@ -324,26 +324,26 @@ export const ImportModal: React.FC<ImportModalProps> = ({
                     e.target.value = '';
                   }}
                 />
-                <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-xl bg-slate-800 text-amber-400">
+                <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-xl bg-slate-200 text-amber-600 dark:bg-slate-800 dark:text-amber-400">
                   <Upload className="h-6 w-6" />
                 </div>
                 {isLoading ? (
-                  <p className="text-sm font-medium text-amber-300">กำลังประมวลผลไฟล์...</p>
+                  <p className="text-sm font-medium text-amber-600 dark:text-amber-300">กำลังประมวลผลไฟล์...</p>
                 ) : parsedSheet ? (
                   <div className="space-y-1">
-                    <p className="text-sm font-semibold text-emerald-400">
+                    <p className="text-sm font-semibold text-emerald-600 dark:text-emerald-400">
                       อัปโหลดแล้ว: {parsedSheet.fileName}
                     </p>
-                    <p className="text-xs text-slate-400">
+                    <p className="text-xs text-slate-500 dark:text-slate-400">
                       คลิกหรือลากไฟล์ใหม่มาวางเพื่อเปลี่ยนไฟล์
                     </p>
                   </div>
                 ) : (
                   <div className="space-y-1">
-                    <p className="text-sm font-medium text-slate-200">
+                    <p className="text-sm font-medium text-slate-800 dark:text-slate-200">
                       ลากไฟล์ Excel หรือ CSV มาวางที่นี่ หรือคลิกเพื่อเลือกไฟล์
                     </p>
-                    <p className="text-xs text-slate-400">
+                    <p className="text-xs text-slate-500 dark:text-slate-400">
                       รองรับ .xlsx, .xls, .csv (ทำงานบนเบราว์เซอร์ 100% ข้อมูลไม่ถูกส่งออกนอกเครื่อง)
                     </p>
                   </div>
@@ -352,17 +352,17 @@ export const ImportModal: React.FC<ImportModalProps> = ({
 
               {/* Column Mapping & Sheet Selection */}
               {parsedSheet && (
-                <div className="space-y-4 rounded-xl border border-slate-800 bg-[#0B0F17] p-4">
+                <div className="space-y-4 rounded-xl border border-slate-200 bg-slate-50 p-4 dark:border-slate-800 dark:bg-[#0B0F17]">
                   <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                     {parsedSheet.sheetNames.length > 1 && (
                       <div className="sm:col-span-2">
-                        <label className="mb-1.5 block text-xs font-medium text-slate-400">
+                        <label className="mb-1.5 block text-xs font-medium text-slate-500 dark:text-slate-400">
                           เลือกชีต (Sheet)
                         </label>
                         <select
                           value={parsedSheet.activeSheet}
                           onChange={(e) => handleSheetChange(e.target.value)}
-                          className="w-full rounded-lg border border-slate-700 bg-[#131924] px-3 py-2 text-sm text-white focus:border-amber-400 focus:outline-none"
+                          className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-amber-500 focus:outline-none dark:border-slate-700 dark:bg-[#131924] dark:text-white dark:focus:border-amber-400"
                         >
                           {parsedSheet.sheetNames.map((name) => (
                             <option key={name} value={name}>
@@ -374,7 +374,7 @@ export const ImportModal: React.FC<ImportModalProps> = ({
                     )}
 
                     <div className="sm:col-span-2">
-                      <label className="mb-1.5 block text-xs font-medium text-slate-400">
+                      <label className="mb-1.5 block text-xs font-medium text-slate-500 dark:text-slate-400">
                         คอลัมน์ชื่อผู้ร่วมลุ้น *
                       </label>
                       <select
@@ -385,7 +385,7 @@ export const ImportModal: React.FC<ImportModalProps> = ({
                           if (detailCol === nextName) setDetailCol(null);
                           if (detailCol2 === nextName) setDetailCol2(null);
                         }}
-                        className="w-full rounded-lg border border-slate-700 bg-[#131924] px-3 py-2 text-sm text-white focus:border-amber-400 focus:outline-none"
+                        className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-amber-500 focus:outline-none dark:border-slate-700 dark:bg-[#131924] dark:text-white dark:focus:border-amber-400"
                       >
                         {columnOptions.map((col) => (
                           <option key={col.index} value={col.index}>
@@ -396,7 +396,7 @@ export const ImportModal: React.FC<ImportModalProps> = ({
                     </div>
 
                     <div>
-                      <label className="mb-1.5 block text-xs font-medium text-slate-400">
+                      <label className="mb-1.5 block text-xs font-medium text-slate-500 dark:text-slate-400">
                         คอลัมน์ข้อมูลเสริม 1 (แผนก / ทีม)
                       </label>
                       <select
@@ -408,7 +408,7 @@ export const ImportModal: React.FC<ImportModalProps> = ({
                             setDetailCol2(null);
                           }
                         }}
-                        className="w-full rounded-lg border border-slate-700 bg-[#131924] px-3 py-2 text-sm text-white focus:border-amber-400 focus:outline-none"
+                        className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-amber-500 focus:outline-none dark:border-slate-700 dark:bg-[#131924] dark:text-white dark:focus:border-amber-400"
                       >
                         <option value="">ไม่ใช้ข้อมูลเสริม 1</option>
                         {columnOptions
@@ -422,7 +422,7 @@ export const ImportModal: React.FC<ImportModalProps> = ({
                     </div>
 
                     <div>
-                      <label className="mb-1.5 block text-xs font-medium text-slate-400">
+                      <label className="mb-1.5 block text-xs font-medium text-slate-500 dark:text-slate-400">
                         คอลัมน์ข้อมูลเสริม 2 (รหัส / เบอร์ / สาขา)
                       </label>
                       <select
@@ -430,7 +430,7 @@ export const ImportModal: React.FC<ImportModalProps> = ({
                         onChange={(e) =>
                           setDetailCol2(e.target.value === '' ? null : Number(e.target.value))
                         }
-                        className="w-full rounded-lg border border-slate-700 bg-[#131924] px-3 py-2 text-sm text-white focus:border-amber-400 focus:outline-none"
+                        className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-amber-500 focus:outline-none dark:border-slate-700 dark:bg-[#131924] dark:text-white dark:focus:border-amber-400"
                       >
                         <option value="">ไม่ใช้ข้อมูลเสริม 2</option>
                         {columnOptions
@@ -444,22 +444,22 @@ export const ImportModal: React.FC<ImportModalProps> = ({
                     </div>
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-6 border-t border-slate-800/80 pt-3 text-sm">
-                    <label className="inline-flex cursor-pointer items-center gap-2 text-slate-300">
+                  <div className="flex flex-wrap items-center gap-6 border-t border-slate-200 pt-3 text-sm dark:border-slate-800/80">
+                    <label className="inline-flex cursor-pointer items-center gap-2 text-slate-700 dark:text-slate-300">
                       <input
                         type="checkbox"
                         checked={hasHeader}
                         onChange={(e) => handleHeaderToggle(e.target.checked)}
-                        className="h-4 w-4 rounded border-slate-600 bg-slate-800 accent-amber-500"
+                        className="h-4 w-4 rounded border-slate-300 bg-white accent-amber-500 dark:border-slate-600 dark:bg-slate-800"
                       />
                       แถวแรกเป็นหัวตาราง
                     </label>
-                    <label className="inline-flex cursor-pointer items-center gap-2 text-slate-300">
+                    <label className="inline-flex cursor-pointer items-center gap-2 text-slate-700 dark:text-slate-300">
                       <input
                         type="checkbox"
                         checked={deduplicate}
                         onChange={(e) => setDeduplicate(e.target.checked)}
-                        className="h-4 w-4 rounded border-slate-600 bg-slate-800 accent-amber-500"
+                        className="h-4 w-4 rounded border-slate-300 bg-white accent-amber-500 dark:border-slate-600 dark:bg-slate-800"
                       />
                       ตัดรายชื่อซ้ำออกอัตโนมัติ
                     </label>
@@ -469,7 +469,7 @@ export const ImportModal: React.FC<ImportModalProps> = ({
             </div>
           ) : (
             <div className="space-y-3">
-              <label className="block text-sm font-medium text-slate-300">
+              <label className="block text-sm font-medium text-slate-700 dark:text-slate-300">
                 วางรายชื่อ (1 บรรทัดต่อ 1 คน — คั่นข้อมูลเสริมด้วยเครื่องหมายจุลภาค , หรือคัดลอกจาก Excel มาวางได้เลย)
               </label>
               <textarea
@@ -477,14 +477,14 @@ export const ImportModal: React.FC<ImportModalProps> = ({
                 value={pasteText}
                 onChange={(e) => setPasteText(e.target.value)}
                 placeholder={`กฤตเมธ วงศ์สุวรรณ, ฝ่ายพัฒนาซอฟต์แวร์\nพิมพ์ชนก รัตนไพศาล, การตลาด\nธนากร เจริญสุข, EMP-103`}
-                className="w-full rounded-xl border border-slate-700 bg-[#0B0F17] p-4 text-sm text-slate-100 placeholder:text-slate-500 focus:border-amber-400 focus:outline-none"
+                className="w-full rounded-xl border border-slate-300 bg-slate-50 p-4 text-sm text-slate-900 placeholder:text-slate-400 focus:border-amber-500 focus:outline-none dark:border-slate-700 dark:bg-[#0B0F17] dark:text-slate-100 dark:placeholder:text-slate-500 dark:focus:border-amber-400"
               />
-              <label className="inline-flex cursor-pointer items-center gap-2 text-sm text-slate-300">
+              <label className="inline-flex cursor-pointer items-center gap-2 text-sm text-slate-700 dark:text-slate-300">
                 <input
                   type="checkbox"
                   checked={deduplicate}
                   onChange={(e) => setDeduplicate(e.target.checked)}
-                  className="h-4 w-4 rounded border-slate-600 bg-slate-800 accent-amber-500"
+                  className="h-4 w-4 rounded border-slate-300 bg-white accent-amber-500 dark:border-slate-600 dark:bg-slate-800"
                 />
                 ตัดรายชื่อซ้ำออกอัตโนมัติ
               </label>
@@ -494,40 +494,40 @@ export const ImportModal: React.FC<ImportModalProps> = ({
           {/* Live Preview */}
           {activeItems.items.length > 0 && (
             <div className="space-y-2.5">
-              <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-400">
-                <span className="font-medium text-slate-200">
-                  ตัวอย่างข้อมูลที่จะนำเข้า (<span className="tabular-nums text-amber-400">{activeItems.items.length}</span> รายการ)
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400">
+                <span className="font-medium text-slate-800 dark:text-slate-200">
+                  ตัวอย่างข้อมูลที่จะนำเข้า (<span className="tabular-nums text-amber-600 dark:text-amber-400">{activeItems.items.length}</span> รายการ)
                 </span>
                 {activeItems.duplicateCount > 0 && (
-                  <span className="tabular-nums text-slate-400">
+                  <span className="tabular-nums text-slate-500 dark:text-slate-400">
                     ตัดรายชื่อซ้ำออกแล้ว {activeItems.duplicateCount} รายการ
                   </span>
                 )}
               </div>
 
-              <div className="overflow-hidden rounded-lg border border-slate-800 bg-[#0B0F17]">
+              <div className="overflow-hidden rounded-lg border border-slate-200 bg-white dark:border-slate-800 dark:bg-[#0B0F17]">
                 <table className="w-full text-left text-sm">
-                  <thead className="border-b border-slate-800 bg-slate-900/60 text-xs text-slate-400">
+                  <thead className="border-b border-slate-200 bg-slate-50 text-xs text-slate-500 dark:border-slate-800 dark:bg-slate-900/60 dark:text-slate-400">
                     <tr>
                       <th className="w-14 px-3 py-2 font-medium">#</th>
                       <th className="px-3 py-2 font-medium">ชื่อผู้ร่วมลุ้น</th>
                       <th className="px-3 py-2 font-medium">ข้อมูลเสริม</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-800/60">
+                  <tbody className="divide-y divide-slate-200 dark:divide-slate-800/60">
                     {activeItems.items.slice(0, 6).map((item, idx) => (
                       <tr key={idx}>
-                        <td className="px-3 py-2 font-mono text-xs text-slate-500 tabular-nums">
+                        <td className="px-3 py-2 font-mono text-xs text-slate-400 tabular-nums dark:text-slate-500">
                           {idx + 1}
                         </td>
-                        <td className="px-3 py-2 font-medium text-slate-100">{item.name}</td>
-                        <td className="px-3 py-2 text-slate-400">{item.detail || '-'}</td>
+                        <td className="px-3 py-2 font-medium text-slate-900 dark:text-slate-100">{item.name}</td>
+                        <td className="px-3 py-2 text-slate-500 dark:text-slate-400">{item.detail || '-'}</td>
                       </tr>
                     ))}
                   </tbody>
                 </table>
                 {activeItems.items.length > 6 && (
-                  <div className="border-t border-slate-800/60 px-3 py-2 text-center text-xs text-slate-400">
+                  <div className="border-t border-slate-200 px-3 py-2 text-center text-xs text-slate-500 dark:border-slate-800/60 dark:text-slate-400">
                     และอีก <span className="tabular-nums">{activeItems.items.length - 6}</span> รายชื่อ...
                   </div>
                 )}
@@ -537,9 +537,9 @@ export const ImportModal: React.FC<ImportModalProps> = ({
 
           {/* Import Mode */}
           {existingCount > 0 && activeItems.items.length > 0 && (
-            <div className="flex flex-wrap items-center gap-4 rounded-lg border border-slate-800 bg-[#0B0F17] px-4 py-3 text-sm">
-              <span className="text-slate-400">รูปแบบการนำเข้า:</span>
-              <label className="inline-flex cursor-pointer items-center gap-2 text-slate-200">
+            <div className="flex flex-wrap items-center gap-4 rounded-lg border border-slate-200 bg-slate-50 px-4 py-3 text-sm dark:border-slate-800 dark:bg-[#0B0F17]">
+              <span className="text-slate-500 dark:text-slate-400">รูปแบบการนำเข้า:</span>
+              <label className="inline-flex cursor-pointer items-center gap-2 text-slate-800 dark:text-slate-200">
                 <input
                   type="radio"
                   name="import-mode"
@@ -549,7 +549,7 @@ export const ImportModal: React.FC<ImportModalProps> = ({
                 />
                 เพิ่มต่อจากรายชื่อเดิม ({existingCount} คน)
               </label>
-              <label className="inline-flex cursor-pointer items-center gap-2 text-slate-200">
+              <label className="inline-flex cursor-pointer items-center gap-2 text-slate-800 dark:text-slate-200">
                 <input
                   type="radio"
                   name="import-mode"
@@ -564,8 +564,8 @@ export const ImportModal: React.FC<ImportModalProps> = ({
         </div>
 
         {/* Footer */}
-        <div className="flex items-center justify-between border-t border-slate-800 bg-[#0F141E] px-6 py-4">
-          <span className="text-xs text-slate-400 tabular-nums">
+        <div className="flex items-center justify-between border-t border-slate-200 bg-slate-50 px-6 py-4 dark:border-slate-800 dark:bg-[#0F141E]">
+          <span className="text-xs text-slate-500 tabular-nums dark:text-slate-400">
             {activeItems.items.length > 0
               ? `พร้อมนำเข้า ${activeItems.items.length} รายชื่อ`
               : 'ยังไม่มีรายชื่อที่เลือก'}
@@ -574,7 +574,7 @@ export const ImportModal: React.FC<ImportModalProps> = ({
             <button
               type="button"
               onClick={onClose}
-              className="rounded-lg border border-slate-700 px-4 py-2 text-sm font-medium text-slate-300 whitespace-nowrap shrink-0 transition-colors hover:bg-slate-800 hover:text-white"
+              className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 whitespace-nowrap shrink-0 transition-colors hover:bg-slate-200 hover:text-slate-900 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white"
             >
               ยกเลิก
             </button>
