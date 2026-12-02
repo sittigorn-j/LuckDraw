@@ -218,19 +218,23 @@ export default function App() {
     setParticipants(createSampleParticipants());
   }, []);
 
-  const handleAddSingleParticipant = useCallback((name: string, detail?: string) => {
-    const now = Date.now();
-    setParticipants((prev) => [
-      {
-        id: `p-${now}-${Math.random().toString(36).slice(2, 6)}`,
-        name,
-        detail,
-        wonCount: 0,
-        addedAt: now,
-      },
-      ...prev,
-    ]);
-  }, []);
+  const handleAddSingleParticipant = useCallback(
+    (name: string, detail?: string, detail2?: string) => {
+      const now = Date.now();
+      setParticipants((prev) => [
+        {
+          id: `p-${now}-${Math.random().toString(36).slice(2, 6)}`,
+          name,
+          detail,
+          detail2,
+          wonCount: 0,
+          addedAt: now,
+        },
+        ...prev,
+      ]);
+    },
+    []
+  );
 
   const handleRemoveParticipant = useCallback((id: string) => {
     setParticipants((prev) => prev.filter((p) => p.id !== id));
@@ -256,6 +260,7 @@ export default function App() {
         participantId: p.id,
         participantName: p.name,
         participantDetail: p.detail,
+        participantDetail2: p.detail2,
         prizeId: prize ? prize.id : null,
         prizeName: prize ? prize.name : 'รางวัลทั่วไป',
         drawnAt: now + idx,
@@ -616,6 +621,16 @@ export default function App() {
                       <div className="mt-1 truncate font-display text-base font-semibold text-amber-600 dark:text-amber-300">
                         {rec.participantName}
                       </div>
+                      {rec.participantDetail && (
+                        <div className="mt-0.5 truncate text-xs text-slate-600 dark:text-slate-300">
+                          {rec.participantDetail}
+                        </div>
+                      )}
+                      {rec.participantDetail2 && (
+                        <div className="truncate text-xs text-slate-500 dark:text-slate-400">
+                          {rec.participantDetail2}
+                        </div>
+                      )}
                       <div className="mt-0.5 truncate text-xs text-slate-500 dark:text-slate-400">
                         {rec.prizeName}
                       </div>

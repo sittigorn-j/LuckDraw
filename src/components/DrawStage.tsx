@@ -316,15 +316,15 @@ export const DrawStage: React.FC<DrawStageProps> = ({
       const rowHeight =
         winners.length === 1
           ? isFullscreen
-            ? 112
-            : 88
+            ? 124
+            : 96
           : winners.length > 5
             ? isFullscreen
-              ? 70
+              ? 82
               : 54
             : isFullscreen
-              ? 88
-              : 72;
+              ? 98
+              : 78;
       setSlotRowHeight(rowHeight);
 
       if (stopMode === 'auto') {
@@ -1418,11 +1418,20 @@ export const DrawStage: React.FC<DrawStageProps> = ({
                                 </span>
                                 {person.detail && (!compactMany || isFullscreen) && (
                                   <span
-                                    className={`mt-0.5 truncate text-slate-500 max-w-full dark:text-slate-400 ${
+                                    className={`mt-0.5 truncate leading-tight text-slate-600 max-w-full dark:text-slate-300 ${
                                       isFullscreen && !compactMany ? 'text-sm' : 'text-xs'
                                     }`}
                                   >
                                     {person.detail}
+                                  </span>
+                                )}
+                                {person.detail2 && (!compactMany || isFullscreen) && (
+                                  <span
+                                    className={`truncate leading-tight text-slate-400 max-w-full dark:text-slate-500 ${
+                                      isFullscreen && !compactMany ? 'text-xs' : 'text-[11px]'
+                                    }`}
+                                  >
+                                    {person.detail2}
                                   </span>
                                 )}
                               </div>
@@ -1507,7 +1516,7 @@ export const DrawStage: React.FC<DrawStageProps> = ({
                             return (
                               <div
                                 key={`${person.id}-${idx}`}
-                                title={person.detail ? `${person.name} (${person.detail})` : person.name}
+                                title={[person.name, person.detail, person.detail2].filter(Boolean).join(' / ')}
                                 className={`flex min-w-0 min-h-0 items-center justify-center overflow-hidden border text-center transition-transform duration-100 ${radiusClass} ${padClass} ${
                                   isWinner
                                     ? 'relative z-10 scale-105 border-amber-500 bg-amber-100 text-amber-900 shadow-lg shadow-amber-500/25 dark:border-amber-400 dark:bg-amber-500/20 dark:text-amber-200'
@@ -1633,17 +1642,32 @@ export const DrawStage: React.FC<DrawStageProps> = ({
                             </div>
                             {person?.detail && (
                               <span
-                                className={`mt-1 max-w-full text-amber-700/80 dark:text-amber-200/80 ${
+                                className={`mt-1 max-w-full text-amber-700/90 dark:text-amber-200/90 ${
                                   isFullscreen
                                     ? compactMany
-                                      ? 'line-clamp-2 text-sm xl:text-base'
-                                      : 'text-base'
+                                      ? 'line-clamp-1 text-sm xl:text-base'
+                                      : 'line-clamp-1 text-base'
                                     : compactMany
                                       ? 'truncate text-xs'
                                       : 'truncate text-sm'
                                 }`}
                               >
                                 {person.detail}
+                              </span>
+                            )}
+                            {person?.detail2 && (
+                              <span
+                                className={`mt-0.5 max-w-full text-slate-500 dark:text-slate-400 ${
+                                  isFullscreen
+                                    ? compactMany
+                                      ? 'line-clamp-1 text-xs xl:text-sm'
+                                      : 'line-clamp-1 text-sm'
+                                    : compactMany
+                                      ? 'truncate text-[11px]'
+                                      : 'truncate text-xs'
+                                }`}
+                              >
+                                {person.detail2}
                               </span>
                             )}
                           </div>
@@ -1750,11 +1774,20 @@ export const DrawStage: React.FC<DrawStageProps> = ({
                   </h2>
                   {revealedRecords[0].participantDetail && (
                     <p
-                      className={`mt-4 text-slate-700 dark:text-slate-200 ${
+                      className={`mt-4 font-medium text-slate-700 dark:text-slate-200 ${
                         isFullscreen ? 'text-xl sm:text-2xl lg:text-3xl' : 'text-lg'
                       }`}
                     >
                       {revealedRecords[0].participantDetail}
+                    </p>
+                  )}
+                  {revealedRecords[0].participantDetail2 && (
+                    <p
+                      className={`mt-1.5 text-slate-500 dark:text-slate-400 ${
+                        isFullscreen ? 'text-lg sm:text-xl lg:text-2xl' : 'text-sm sm:text-base'
+                      }`}
+                    >
+                      {revealedRecords[0].participantDetail2}
                     </p>
                   )}
                 </div>
@@ -1816,10 +1849,10 @@ export const DrawStage: React.FC<DrawStageProps> = ({
                           </h3>
                           {rec.participantDetail && (
                             <p
-                              className={`text-slate-600 dark:text-slate-300 ${
+                              className={`text-slate-700 dark:text-slate-200 ${
                                 compactMany
                                   ? isFullscreen
-                                    ? 'mt-1.5 line-clamp-2 text-sm sm:text-base xl:text-lg leading-snug'
+                                    ? 'mt-1.5 line-clamp-1 text-sm sm:text-base xl:text-lg leading-snug'
                                     : 'mt-0.5 truncate text-xs'
                                   : isFullscreen
                                     ? 'mt-2 line-clamp-2 text-base sm:text-lg xl:text-xl leading-snug'
@@ -1827,6 +1860,21 @@ export const DrawStage: React.FC<DrawStageProps> = ({
                               }`}
                             >
                               {rec.participantDetail}
+                            </p>
+                          )}
+                          {rec.participantDetail2 && (
+                            <p
+                              className={`text-slate-500 dark:text-slate-400 ${
+                                compactMany
+                                  ? isFullscreen
+                                    ? 'mt-0.5 line-clamp-1 text-xs sm:text-sm xl:text-base leading-snug'
+                                    : 'mt-0.5 truncate text-[11px]'
+                                  : isFullscreen
+                                    ? 'mt-1 line-clamp-1 text-sm sm:text-base xl:text-lg leading-snug'
+                                    : 'mt-0.5 truncate text-xs'
+                              }`}
+                            >
+                              {rec.participantDetail2}
                             </p>
                           )}
                         </div>

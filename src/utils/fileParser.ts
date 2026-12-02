@@ -167,11 +167,12 @@ export function downloadSampleTemplate(format: 'xlsx' | 'csv') {
 
 export function exportWinnersReport(winners: WinnerRecord[], format: 'xlsx' | 'csv') {
   const rows = [
-    ['ลำดับการสุ่ม', 'ชื่อผู้โชคดี', 'รายละเอียด / แผนก', 'ของรางวัล', 'สถานะ', 'เวลาที่สุ่ม'],
+    ['ลำดับการสุ่ม', 'ชื่อผู้โชคดี', 'ข้อมูลเสริม 1', 'ข้อมูลเสริม 2', 'ของรางวัล', 'สถานะ', 'เวลาที่สุ่ม'],
     ...winners.map((w) => [
       w.drawNumber,
       w.participantName,
       w.participantDetail || '-',
+      w.participantDetail2 || '-',
       w.prizeName,
       w.status === 'confirmed' ? 'ยืนยันรับรางวัล' : 'สละสิทธิ์',
       new Date(w.drawnAt).toLocaleString('th-TH'),

@@ -121,7 +121,7 @@ export const ImportModal: React.FC<ImportModalProps> = ({
     if (!parsedSheet) return { items: [], duplicateCount: 0 };
     const dataRows = hasHeader ? parsedSheet.rawRows.slice(1) : parsedSheet.rawRows;
     const seen = new Set<string>();
-    const items: Array<{ name: string; detail?: string }> = [];
+    const items: Array<{ name: string; detail?: string; detail2?: string }> = [];
     let duplicateCount = 0;
 
     for (const row of dataRows) {
@@ -133,15 +133,18 @@ export const ImportModal: React.FC<ImportModalProps> = ({
         detailCol2 !== null && detailCol2 !== nameCol && detailCol2 !== detailCol
           ? (row[detailCol2] || '').trim()
           : '';
-      const combinedDetail = [rawDetail1, rawDetail2].filter(Boolean).join(' · ');
 
-      const key = `${rawName.toLowerCase()}||${combinedDetail.toLowerCase()}`;
+      const key = `${rawName.toLowerCase()}||${rawDetail1.toLowerCase()}||${rawDetail2.toLowerCase()}`;
       if (deduplicate && seen.has(key)) {
         duplicateCount++;
         continue;
       }
       seen.add(key);
-      items.push({ name: rawName, detail: combinedDetail || undefined });
+      items.push({
+        name: rawName,
+        detail: rawDetail1 || undefined,
+        detail2: rawDetail2 || undefined,
+      });
     }
     return { items, duplicateCount };
   }, [parsedSheet, hasHeader, nameCol, detailCol, detailCol2, deduplicate]);
@@ -152,7 +155,7 @@ export const ImportModal: React.FC<ImportModalProps> = ({
       .map((l) => l.trim())
       .filter(Boolean);
     const seen = new Set<string>();
-    const items: Array<{ name: string; detail?: string }> = [];
+    const items: Array<{ name: string; detail?: string; detail2?: string }> = [];
     let duplicateCount = 0;
 
     for (const line of lines) {
@@ -163,14 +166,19 @@ export const ImportModal: React.FC<ImportModalProps> = ({
           : [line];
       const name = (parts[0] || '').trim();
       if (!name) continue;
-      const detail = parts.slice(1).join(' · ').trim();
-      const key = `${name.toLowerCase()}||${detail.toLowerCase()}`;
+      const detail = (parts[1] || '').trim();
+      const detail2 = parts.slice(2).map((p) => p.trim()).filter(Boolean).join(', ');
+      const key = `${name.toLowerCase()}||${detail.toLowerCase()}||${detail2.toLowerCase()}`;
       if (deduplicate && seen.has(key)) {
         duplicateCount++;
         continue;
       }
       seen.add(key);
-      items.push({ name, detail: detail || undefined });
+      items.push({
+        name,
+        detail: detail || undefined,
+        detail2: detail2 || undefined,
+      });
     }
     return { items, duplicateCount };
   }, [pasteText, deduplicate]);
@@ -184,6 +192,7 @@ export const ImportModal: React.FC<ImportModalProps> = ({
       id: `p-${now}-${idx}-${Math.random().toString(36).slice(2, 7)}`,
       name: entry.name,
       detail: entry.detail,
+      detail2: entry.detail2,
       wonCount: 0,
       addedAt: now + idx,
     }));
@@ -470,13 +479,13 @@ export const ImportModal: React.FC<ImportModalProps> = ({
           ) : (
             <div className="space-y-3">
               <label className="block text-sm font-medium text-slate-700 dark:text-slate-300">
-                วางรายชื่อ (1 บรรทัดต่อ 1 คน — คั่นข้อมูลเสริมด้วยเครื่องหมายจุลภาค , หรือคัดลอกจาก Excel มาวางได้เลย)
+                วางรายชื่อ (1 บรรทัดต่อ 1 คน — คั่นคอลัมน์ด้วยเครื่องหมายจุลภาค , หรือคัดลอกจาก Excel มาวางได้เลย)
               </label>
               <textarea
                 rows={7}
                 value={pasteText}
                 onChange={(e) => setPasteText(e.target.value)}
-                placeholder={`กฤตเมธ วงศ์สุวรรณ, ฝ่ายพัฒนาซอฟต์แวร์\nพิมพ์ชนก รัตนไพศาล, การตลาด\nธนากร เจริญสุข, EMP-103`}
+                placeholder={`กฤตเมธ วงศ์สุวรรณ, ฝ่ายพัฒนาซอฟต์แวร์, EMP-101\nพิมพ์ชนก รัตนไพศาล, การตลาด, EMP-102\nธนากร เจริญสุข, ฝ่ายขาย, EMP-103`}
                 className="w-full rounded-xl border border-slate-300 bg-slate-50 p-4 text-sm text-slate-900 placeholder:text-slate-400 focus:border-amber-500 focus:outline-none dark:border-slate-700 dark:bg-[#0B0F17] dark:text-slate-100 dark:placeholder:text-slate-500 dark:focus:border-amber-400"
               />
               <label className="inline-flex cursor-pointer items-center gap-2 text-sm text-slate-700 dark:text-slate-300">
@@ -505,13 +514,14 @@ export const ImportModal: React.FC<ImportModalProps> = ({
                 )}
               </div>
 
-              <div className="overflow-hidden rounded-lg border border-slate-200 bg-white dark:border-slate-800 dark:bg-[#0B0F17]">
+              <div className="overflow-x-auto overflow-hidden rounded-lg border border-slate-200 bg-white dark:border-slate-800 dark:bg-[#0B0F17]">
                 <table className="w-full text-left text-sm">
                   <thead className="border-b border-slate-200 bg-slate-50 text-xs text-slate-500 dark:border-slate-800 dark:bg-slate-900/60 dark:text-slate-400">
                     <tr>
                       <th className="w-14 px-3 py-2 font-medium">#</th>
                       <th className="px-3 py-2 font-medium">ชื่อผู้ร่วมลุ้น</th>
-                      <th className="px-3 py-2 font-medium">ข้อมูลเสริม</th>
+                      <th className="px-3 py-2 font-medium">ข้อมูลเสริม 1</th>
+                      <th className="px-3 py-2 font-medium">ข้อมูลเสริม 2</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-200 dark:divide-slate-800/60">
@@ -522,6 +532,7 @@ export const ImportModal: React.FC<ImportModalProps> = ({
                         </td>
                         <td className="px-3 py-2 font-medium text-slate-900 dark:text-slate-100">{item.name}</td>
                         <td className="px-3 py-2 text-slate-500 dark:text-slate-400">{item.detail || '-'}</td>
+                        <td className="px-3 py-2 text-slate-500 dark:text-slate-400">{item.detail2 || '-'}</td>
                       </tr>
                     ))}
                   </tbody>

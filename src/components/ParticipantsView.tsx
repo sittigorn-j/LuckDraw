@@ -4,7 +4,7 @@ import type { Participant } from '../types/raffle';
 
 interface ParticipantsViewProps {
   participants: Participant[];
-  onAddSingle: (name: string, detail?: string) => void;
+  onAddSingle: (name: string, detail?: string, detail2?: string) => void;
   onRemoveParticipant: (id: string) => void;
   onClearAll: () => void;
   onResetStatuses: () => void;
@@ -27,6 +27,7 @@ export const ParticipantsView: React.FC<ParticipantsViewProps> = ({
   const [filter, setFilter] = useState<FilterMode>('all');
   const [newName, setNewName] = useState('');
   const [newDetail, setNewDetail] = useState('');
+  const [newDetail2, setNewDetail2] = useState('');
   const [confirmClear, setConfirmClear] = useState(false);
 
   const stats = useMemo(() => {
@@ -46,7 +47,8 @@ export const ParticipantsView: React.FC<ParticipantsViewProps> = ({
       if (!q) return true;
       return (
         p.name.toLowerCase().includes(q) ||
-        (p.detail && p.detail.toLowerCase().includes(q))
+        (p.detail && p.detail.toLowerCase().includes(q)) ||
+        (p.detail2 && p.detail2.toLowerCase().includes(q))
       );
     });
   }, [participants, filter, search]);
@@ -55,9 +57,10 @@ export const ParticipantsView: React.FC<ParticipantsViewProps> = ({
     e.preventDefault();
     const trimmed = newName.trim();
     if (!trimmed) return;
-    onAddSingle(trimmed, newDetail.trim() || undefined);
+    onAddSingle(trimmed, newDetail.trim() || undefined, newDetail2.trim() || undefined);
     setNewName('');
     setNewDetail('');
+    setNewDetail2('');
   };
 
   return (
@@ -151,13 +154,25 @@ export const ParticipantsView: React.FC<ParticipantsViewProps> = ({
         </div>
         <div className="flex-1">
           <label className="mb-1.5 block text-xs font-medium text-slate-500 dark:text-slate-400">
-            ข้อมูลเสริม / แผนก / รหัส (ไม่บังคับ)
+            ข้อมูลเสริม 1 (ไม่บังคับ)
           </label>
           <input
             type="text"
             value={newDetail}
             onChange={(e) => setNewDetail(e.target.value)}
-            placeholder="เช่น ฝ่ายการตลาด · EMP-205"
+            placeholder="เช่น ฝ่ายการตลาด"
+            className="w-full rounded-lg border border-slate-300 bg-slate-50 px-3.5 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-amber-500 focus:outline-none dark:border-slate-700 dark:bg-[#0B0F17] dark:text-white dark:placeholder:text-slate-500 dark:focus:border-amber-400"
+          />
+        </div>
+        <div className="flex-1">
+          <label className="mb-1.5 block text-xs font-medium text-slate-500 dark:text-slate-400">
+            ข้อมูลเสริม 2 (ไม่บังคับ)
+          </label>
+          <input
+            type="text"
+            value={newDetail2}
+            onChange={(e) => setNewDetail2(e.target.value)}
+            placeholder="เช่น EMP-205"
             className="w-full rounded-lg border border-slate-300 bg-slate-50 px-3.5 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-amber-500 focus:outline-none dark:border-slate-700 dark:bg-[#0B0F17] dark:text-white dark:placeholder:text-slate-500 dark:focus:border-amber-400"
           />
         </div>
@@ -231,7 +246,8 @@ export const ParticipantsView: React.FC<ParticipantsViewProps> = ({
                   <tr>
                     <th className="w-16 px-4 py-3 font-medium">#</th>
                     <th className="px-4 py-3 font-medium">ชื่อผู้ร่วมลุ้น</th>
-                    <th className="px-4 py-3 font-medium">ข้อมูลเสริม</th>
+                    <th className="px-4 py-3 font-medium">ข้อมูลเสริม 1</th>
+                    <th className="px-4 py-3 font-medium">ข้อมูลเสริม 2</th>
                     <th className="px-4 py-3 font-medium">สถานะ</th>
                     <th className="w-20 px-4 py-3 text-right font-medium">จัดการ</th>
                   </tr>
@@ -239,7 +255,7 @@ export const ParticipantsView: React.FC<ParticipantsViewProps> = ({
                 <tbody className="divide-y divide-slate-200 dark:divide-slate-800/70">
                   {filteredList.length === 0 ? (
                     <tr>
-                      <td colSpan={5} className="px-4 py-10 text-center text-sm text-slate-500 dark:text-slate-400">
+                      <td colSpan={6} className="px-4 py-10 text-center text-sm text-slate-500 dark:text-slate-400">
                         ไม่พบรายชื่อที่ตรงกับเงื่อนไขการค้นหา
                       </td>
                     </tr>
@@ -251,6 +267,7 @@ export const ParticipantsView: React.FC<ParticipantsViewProps> = ({
                         </td>
                         <td className="px-4 py-2.5 font-medium text-slate-900 dark:text-slate-100">{person.name}</td>
                         <td className="px-4 py-2.5 text-slate-500 dark:text-slate-400">{person.detail || '-'}</td>
+                        <td className="px-4 py-2.5 text-slate-500 dark:text-slate-400">{person.detail2 || '-'}</td>
                         <td className="px-4 py-2.5 text-xs">
                           {person.isForfeited ? (
                             <span className="text-rose-600 dark:text-rose-400">สละสิทธิ์</span>

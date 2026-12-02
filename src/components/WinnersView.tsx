@@ -111,7 +111,8 @@ export const WinnersView: React.FC<WinnersViewProps> = ({
                 <tr>
                   <th className="w-20 px-4 py-3 font-medium">ลำดับ</th>
                   <th className="px-4 py-3 font-medium">ชื่อผู้โชคดี</th>
-                  <th className="px-4 py-3 font-medium">รายละเอียด</th>
+                  <th className="px-4 py-3 font-medium">ข้อมูลเสริม 1</th>
+                  <th className="px-4 py-3 font-medium">ข้อมูลเสริม 2</th>
                   <th className="px-4 py-3 font-medium">ของรางวัล</th>
                   <th className="px-4 py-3 font-medium">เวลา</th>
                   <th className="px-4 py-3 font-medium">สถานะ</th>
@@ -136,6 +137,9 @@ export const WinnersView: React.FC<WinnersViewProps> = ({
                       </td>
                       <td className="px-4 py-3 text-slate-500 dark:text-slate-400">
                         {record.participantDetail || '-'}
+                      </td>
+                      <td className="px-4 py-3 text-slate-500 dark:text-slate-400">
+                        {record.participantDetail2 || '-'}
                       </td>
                       <td className="px-4 py-3 text-slate-700 dark:text-slate-200">{record.prizeName}</td>
                       <td className="px-4 py-3 font-mono text-xs text-slate-500 tabular-nums dark:text-slate-400">

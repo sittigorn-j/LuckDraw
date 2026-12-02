@@ -2,6 +2,7 @@ export interface Participant {
   id: string;
   name: string;
   detail?: string;
+  detail2?: string;
   wonCount: number;
   isForfeited?: boolean;
   addedAt: number;
@@ -21,6 +22,7 @@ export interface WinnerRecord {
   participantId: string;
   participantName: string;
   participantDetail?: string;
+  participantDetail2?: string;
   prizeId: string | null;
   prizeName: string;
   drawnAt: number;
