@@ -1,0 +1,6 @@
+{
+  "name": "จับฉลากผู้โชคดี — Lucky Draw Stage",
+  "description": "เว็บแอปสุ่มรายชื่อผู้โชคดีสำหรับจับฉลากรางวัล รองรับการนำเข้าไฟล์ Excel และ CSV พร้อมอนิเมชั่นการสุ่มสุดตื่นเต้น",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

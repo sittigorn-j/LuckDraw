@@ -1,0 +1,63 @@
+import type { Participant, Prize } from '../types/raffle';
+
+export const SAMPLE_PARTICIPANTS_RAW: Array<{ name: string; detail: string }> = [
+  { name: 'กฤตเมธ วงศ์สุวรรณ', detail: 'วิศวกรรมซอฟต์แวร์ · EMP-101' },
+  { name: 'พิมพ์ชนก รัตนไพศาล', detail: 'การตลาดดิจิทัล · EMP-102' },
+  { name: 'ธนากร เจริญสุข', detail: 'ฝ่ายขายองค์กร · EMP-103' },
+  { name: 'ณัฐณิชา พงษ์พิพัฒน์', detail: 'ออกแบบผลิตภัณฑ์ · EMP-104' },
+  { name: 'ศุภณัฐ อินทรกำแหง', detail: 'บัญชีและการเงิน · EMP-105' },
+  { name: 'วริศรา สิริวัฒนากูล', detail: 'ทรัพยากรบุคคล · EMP-106' },
+  { name: 'ปิยวัฒน์ ธรรมรงค์', detail: 'ปฏิบัติการระบบ · EMP-107' },
+  { name: 'ชนิกานต์ เลิศล้ำ', detail: 'บริหารลูกค้า · EMP-108' },
+  { name: 'ภานุพงศ์ ศรีสวัสดิ์', detail: 'วิเคราะห์ข้อมูล · EMP-109' },
+  { name: 'อริสรา กิตติคุณ', detail: 'ประชาสัมพันธ์ · EMP-110' },
+  { name: 'เจษฎาภรณ์ มั่งมี', detail: 'จัดซื้อและพัสดุ · EMP-111' },
+  { name: 'นันทิดา เตชะวณิช', detail: 'พัฒนาธุรกิจ · EMP-112' },
+  { name: 'ธีรภัทร โชติช่วง', detail: 'วิศวกรรมซอฟต์แวร์ · EMP-113' },
+  { name: 'กัญญารัตน์ ภูริปัญญา', detail: 'การตลาดดิจิทัล · EMP-114' },
+  { name: 'วรัญญู สุขเกษม', detail: 'บริการหลังการขาย · EMP-115' },
+  { name: 'พัชราภา บุญมี', detail: 'กฎหมายและกำกับ · EMP-116' },
+  { name: 'อนุชา ไชยชนะ', detail: 'โลจิสติกส์ · EMP-117' },
+  { name: 'สุพิชชา นามวงศ์', detail: 'ออกแบบผลิตภัณฑ์ · EMP-118' },
+  { name: 'รชต อมรรัตน์', detail: 'วิเคราะห์ข้อมูล · EMP-119' },
+  { name: 'เมธาวี เกียรติศักดิ์', detail: 'ฝ่ายขายองค์กร · EMP-120' },
+  { name: 'ภูวดล พิทักษ์พงศ์', detail: 'ปฏิบัติการระบบ · EMP-121' },
+  { name: 'ฐิติมา วัฒนากูล', detail: 'ทรัพยากรบุคคล · EMP-122' },
+  { name: 'จักรพรรดิ แสงทอง', detail: 'บริหารโครงการ · EMP-123' },
+  { name: 'แพรวา ดวงดี', detail: 'ลูกค้าสัมพันธ์ · EMP-124' },
+];
+
+export const DEFAULT_PRIZES: Prize[] = [
+  {
+    id: 'prize-1',
+    name: 'รางวัลที่ 1 · iPhone 16 Pro',
+    totalQuantity: 1,
+    remainingQuantity: 1,
+    description: 'รางวัลใหญ่ประจำค่ำคืน',
+  },
+  {
+    id: 'prize-2',
+    name: 'รางวัลที่ 2 · ทองคำแท่ง 1 สลึง',
+    totalQuantity: 2,
+    remainingQuantity: 2,
+    description: 'ทองคำแท้ 96.5%',
+  },
+  {
+    id: 'prize-3',
+    name: 'รางวัลที่ 3 · บัตรกำนัลช้อปปิ้ง 2,000 บาท',
+    totalQuantity: 5,
+    remainingQuantity: 5,
+    description: 'ใช้ได้ทุกสาขาทั่วประเทศ',
+  },
+];
+
+export function createSampleParticipants(): Participant[] {
+  const now = Date.now();
+  return SAMPLE_PARTICIPANTS_RAW.map((item, idx) => ({
+    id: `sample-${now}-${idx}`,
+    name: item.name,
+    detail: item.detail,
+    wonCount: 0,
+    addedAt: now + idx,
+  }));
+}
