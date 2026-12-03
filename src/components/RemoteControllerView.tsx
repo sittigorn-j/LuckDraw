@@ -52,6 +52,7 @@ export const RemoteControllerView: React.FC<RemoteControllerViewProps> = ({
     hostOnline,
     controllerCount,
     stageState,
+    serverError,
     feedback,
     isSending,
     sendCommand,
@@ -148,7 +149,7 @@ export const RemoteControllerView: React.FC<RemoteControllerViewProps> = ({
               ) : (
                 <span className="inline-flex items-center gap-1.5 rounded-lg bg-rose-500/15 px-2.5 py-1 text-xs font-semibold text-rose-700 dark:text-rose-300">
                   <WifiOff className="h-3.5 w-3.5" />
-                  กำลังเชื่อมต่อ...
+                  {serverError ? 'เชื่อมต่อเซิร์ฟเวอร์ไม่ได้' : 'กำลังเชื่อมต่อ...'}
                 </span>
               )}
               {isConnected && controllerCount > 1 && (
@@ -234,16 +235,38 @@ export const RemoteControllerView: React.FC<RemoteControllerViewProps> = ({
             </div>
           </section>
         ) : (
-          <section className="flex flex-1 flex-col items-center justify-center rounded-2xl border border-dashed border-slate-300 bg-white/70 p-8 text-center dark:border-slate-700 dark:bg-[#131924]/70">
+          <section className="flex flex-1 flex-col items-center justify-center rounded-2xl border border-dashed border-slate-300 bg-white/70 p-6 text-center dark:border-slate-700 dark:bg-[#131924]/70">
             <Users className="h-10 w-10 text-slate-400 dark:text-slate-500" />
             <h2 className="mt-3 font-display text-lg font-bold text-slate-900 dark:text-white">
-              {activeRoomCode.length >= 4
-                ? `กำลังรอหน้าจอเวที (ห้อง ${activeRoomCode})`
-                : 'กรุณากรอกรหัสห้องจากหน้าจอเวที'}
+              {serverError
+                ? 'เชื่อมต่อเซิร์ฟเวอร์รีโมทไม่สำเร็จ'
+                : activeRoomCode.length >= 4
+                  ? `กำลังรอหน้าจอเวที (ห้อง ${activeRoomCode})`
+                  : 'กรุณากรอกรหัสห้องจากหน้าจอเวที'}
             </h2>
-            <p className="mt-1.5 text-sm text-slate-500 dark:text-slate-400">
-              เปิดหน้า "เวทีจับฉลาก" บนคอมพิวเตอร์หลัก แล้วตรวจสอบว่ารหัสห้องตรงกับ {activeRoomCode || '-'}
-            </p>
+            {serverError ? (
+              <p className="mt-2 max-w-sm text-sm text-rose-600 dark:text-rose-300">
+                {serverError}
+              </p>
+            ) : (
+              <div className="mt-3 max-w-sm space-y-1.5 text-left text-xs text-slate-600 dark:text-slate-300">
+                <p>1. เปิดแท็บ <span className="font-semibold text-slate-900 dark:text-white">&quot;เวทีจับฉลาก&quot;</span> บนคอมพิวเตอร์หลักค้างไว้</p>
+                <p>2. ตรวจสอบว่ารหัสห้องตรงกัน (<span className="font-mono font-bold text-amber-600 dark:text-amber-400">{activeRoomCode || '-'}</span>)</p>
+                <p>3. เปิดทั้งเครื่องเวทีและเครื่องรีโมทจากลิงก์เว็บเดียวกัน (เช่น ลิงก์ Share App เดียวกันทั้ง 2 เครื่อง)</p>
+              </div>
+            )}
+            {!isEditingRoom && (
+              <button
+                type="button"
+                onClick={() => {
+                  setDraftCode(activeRoomCode);
+                  setIsEditingRoom(true);
+                }}
+                className="mt-4 rounded-xl border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-700 transition-colors hover:border-amber-500 hover:text-amber-600 dark:border-slate-700 dark:bg-[#0B0F17] dark:text-slate-200 dark:hover:text-amber-400"
+              >
+                เปลี่ยนรหัสห้อง
+              </button>
+            )}
           </section>
         )}
 

@@ -45,31 +45,151 @@ function getWsUrl(): string {
   return `${proto}//${window.location.host}/ws/remote`;
 }
 
+function getOrCreateClientId(role: 'host' | 'controller'): string {
+  const key = `luckydraw_remote_cid_${role}_v1`;
+  try {
+    const existing = sessionStorage.getItem(key);
+    if (existing) return existing;
+    const fresh = `${role}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+    sessionStorage.setItem(key, fresh);
+    return fresh;
+  } catch {
+    return `${role}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+  }
+}
+
+async function parseJsonResponse(res: Response): Promise<Record<string, unknown>> {
+  const contentType = res.headers.get('content-type') || '';
+  if (!contentType.includes('application/json')) {
+    throw new Error('NON_JSON_RESPONSE');
+  }
+  const data = (await res.json()) as Record<string, unknown>;
+  return data;
+}
+
 export function useRemoteHost(options: {
   roomId: string;
   stageState: RemoteStageState;
   onCommand: (command: RemoteCommandType, actionId: string) => void;
 }) {
   const { roomId, stageState, onCommand } = options;
-  const [isConnected, setIsConnected] = useState(false);
+  const [wsConnected, setWsConnected] = useState(false);
+  const [httpConnected, setHttpConnected] = useState(false);
   const [controllerCount, setControllerCount] = useState(0);
   const [connectionError, setConnectionError] = useState<string | null>(null);
 
+  const clientIdRef = useRef<string>(getOrCreateClientId('host'));
   const wsRef = useRef<WebSocket | null>(null);
   const latestStateRef = useRef<RemoteStageState>(stageState);
   const onCommandRef = useRef(onCommand);
   const processedActionsRef = useRef<Set<string>>(new Set());
+  const syncInFlightRef = useRef(false);
+  const syncQueuedRef = useRef(false);
+  const triggerSyncRef = useRef<(() => void) | null>(null);
 
   latestStateRef.current = stageState;
   onCommandRef.current = onCommand;
 
   useEffect(() => {
-    if (!roomId || roomId.length < 4) return;
+    const normalizedRoom = normalizeRoomCode(roomId);
+    if (normalizedRoom.length < 4) {
+      setWsConnected(false);
+      setHttpConnected(false);
+      setControllerCount(0);
+      return;
+    }
+
+    const clientId = clientIdRef.current;
     let disposed = false;
     let reconnectTimer: number | null = null;
+    let pollTimer: number | null = null;
     let attempt = 0;
 
-    const connect = () => {
+    const handleIncomingCommand = (command: RemoteCommandType | undefined, actionId: string) => {
+      if (!command || !actionId) return;
+      if (processedActionsRef.current.has(actionId)) return;
+      processedActionsRef.current.add(actionId);
+      if (processedActionsRef.current.size > 300) {
+        const oldest = processedActionsRef.current.values().next().value;
+        if (oldest) processedActionsRef.current.delete(oldest);
+      }
+      onCommandRef.current(command, actionId);
+    };
+
+    const syncHostHttp = async () => {
+      if (disposed) return;
+      if (syncInFlightRef.current) {
+        syncQueuedRef.current = true;
+        return;
+      }
+      syncInFlightRef.current = true;
+      try {
+        const res = await fetch('/api/remote/host-sync', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          cache: 'no-store',
+          body: JSON.stringify({
+            roomId: normalizedRoom,
+            clientId,
+            state: latestStateRef.current,
+          }),
+        });
+        const data = await parseJsonResponse(res);
+        if (disposed) return;
+        if (res.ok && data.ok) {
+          setHttpConnected(true);
+          setConnectionError(null);
+          if (typeof data.controllerCount === 'number') {
+            setControllerCount(data.controllerCount);
+          }
+          if (Array.isArray(data.commands)) {
+            for (const item of data.commands) {
+              if (item && typeof item === 'object') {
+                const cmdObj = item as Record<string, unknown>;
+                handleIncomingCommand(
+                  cmdObj.command as RemoteCommandType | undefined,
+                  typeof cmdObj.actionId === 'string' ? cmdObj.actionId : ''
+                );
+              }
+            }
+          }
+        } else {
+          setHttpConnected(false);
+          if (typeof data.message === 'string') {
+            setConnectionError(data.message);
+          }
+        }
+      } catch (err) {
+        if (!disposed) {
+          setHttpConnected(false);
+          if (err instanceof Error && err.message === 'NON_JSON_RESPONSE') {
+            setConnectionError('ไม่สามารถติดต่อเซิร์ฟเวอร์รีโมทได้ (กรุณาเปิดผ่านลิงก์แอปเดียวกัน)');
+          }
+        }
+      } finally {
+        syncInFlightRef.current = false;
+        if (syncQueuedRef.current && !disposed) {
+          syncQueuedRef.current = false;
+          void syncHostHttp();
+        }
+      }
+    };
+
+    triggerSyncRef.current = () => {
+      void syncHostHttp();
+    };
+
+    const scheduleHttpPoll = () => {
+      if (disposed) return;
+      const wsOpen = Boolean(wsRef.current && wsRef.current.readyState === WebSocket.OPEN);
+      const delay = wsOpen ? 2400 : 380;
+      pollTimer = window.setTimeout(async () => {
+        await syncHostHttp();
+        scheduleHttpPoll();
+      }, delay);
+    };
+
+    const connectWs = () => {
       if (disposed) return;
       try {
         const ws = new WebSocket(getWsUrl());
@@ -81,9 +201,9 @@ export function useRemoteHost(options: {
             return;
           }
           attempt = 0;
-          setIsConnected(true);
+          setWsConnected(true);
           setConnectionError(null);
-          ws.send(JSON.stringify({ type: 'join', roomId, role: 'host' }));
+          ws.send(JSON.stringify({ type: 'join', roomId: normalizedRoom, role: 'host', clientId }));
           ws.send(JSON.stringify({ type: 'host:state', state: latestStateRef.current }));
         };
 
@@ -100,16 +220,10 @@ export function useRemoteHost(options: {
               setControllerCount(msg.controllerCount);
             }
           } else if (msg.type === 'command') {
-            const command = msg.command as RemoteCommandType | undefined;
-            const actionId = typeof msg.actionId === 'string' ? msg.actionId : '';
-            if (!command || !actionId) return;
-            if (processedActionsRef.current.has(actionId)) return;
-            processedActionsRef.current.add(actionId);
-            if (processedActionsRef.current.size > 300) {
-              const oldest = processedActionsRef.current.values().next().value;
-              if (oldest) processedActionsRef.current.delete(oldest);
-            }
-            onCommandRef.current(command, actionId);
+            handleIncomingCommand(
+              msg.command as RemoteCommandType | undefined,
+              typeof msg.actionId === 'string' ? msg.actionId : ''
+            );
           } else if (msg.type === 'error' && typeof msg.message === 'string') {
             setConnectionError(msg.message);
           }
@@ -120,35 +234,46 @@ export function useRemoteHost(options: {
             wsRef.current = null;
           }
           if (disposed) return;
-          setIsConnected(false);
-          setControllerCount(0);
-          const delay = Math.min(5000, 900 * Math.pow(1.4, attempt));
+          setWsConnected(false);
+          const delay = Math.min(5000, 1000 * Math.pow(1.4, attempt));
           attempt += 1;
-          reconnectTimer = window.setTimeout(connect, delay);
+          reconnectTimer = window.setTimeout(connectWs, delay);
         };
 
         ws.onerror = () => {
-          // Let onclose trigger reconnect
+          // Let onclose handle reconnect; HTTP sync stays active
         };
       } catch {
         if (!disposed) {
-          setIsConnected(false);
-          reconnectTimer = window.setTimeout(connect, 2000);
+          setWsConnected(false);
+          reconnectTimer = window.setTimeout(connectWs, 2500);
         }
       }
     };
 
-    connect();
+    void syncHostHttp().then(() => {
+      scheduleHttpPoll();
+    });
+    connectWs();
 
     return () => {
       disposed = true;
+      triggerSyncRef.current = null;
       if (reconnectTimer !== null) window.clearTimeout(reconnectTimer);
+      if (pollTimer !== null) window.clearTimeout(pollTimer);
       const ws = wsRef.current;
       wsRef.current = null;
       if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) {
         ws.close();
       }
-      setIsConnected(false);
+      fetch('/api/remote/host-leave', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ roomId: normalizedRoom, clientId }),
+        keepalive: true,
+      }).catch(() => {});
+      setWsConnected(false);
+      setHttpConnected(false);
       setControllerCount(0);
     };
   }, [roomId]);
@@ -162,25 +287,33 @@ export function useRemoteHost(options: {
         // Ignore transient write errors
       }
     }
+    triggerSyncRef.current?.();
   }, [stageState]);
 
   return {
-    isConnected,
+    isConnected: wsConnected || httpConnected,
     controllerCount,
     connectionError,
   };
 }
 
 export function useRemoteController(roomId: string) {
-  const [isConnected, setIsConnected] = useState(false);
+  const [wsConnected, setWsConnected] = useState(false);
+  const [httpConnected, setHttpConnected] = useState(false);
   const [hostOnline, setHostOnline] = useState(false);
   const [controllerCount, setControllerCount] = useState(0);
   const [stageState, setStageState] = useState<RemoteStageState | null>(null);
+  const [serverError, setServerError] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<{ text: string; isError?: boolean } | null>(null);
   const [pendingActionId, setPendingActionId] = useState<string | null>(null);
 
+  const clientIdRef = useRef<string>(getOrCreateClientId('controller'));
   const wsRef = useRef<WebSocket | null>(null);
   const feedbackTimerRef = useRef<number | null>(null);
+  const pollInFlightRef = useRef(false);
+  const lastStateUpdatedAtRef = useRef(0);
+
+  const isConnected = wsConnected || httpConnected;
 
   const showFeedback = useCallback((text: string, isError = false) => {
     setFeedback({ text, isError });
@@ -202,18 +335,87 @@ export function useRemoteController(roomId: string) {
 
   useEffect(() => {
     const normalized = normalizeRoomCode(roomId);
+    lastStateUpdatedAtRef.current = 0;
     if (normalized.length < 4) {
-      setIsConnected(false);
+      setWsConnected(false);
+      setHttpConnected(false);
       setHostOnline(false);
+      setControllerCount(0);
       setStageState(null);
+      setServerError(null);
       return;
     }
 
+    const clientId = clientIdRef.current;
     let disposed = false;
     let reconnectTimer: number | null = null;
+    let pollTimer: number | null = null;
     let attempt = 0;
 
-    const connect = () => {
+    const applyStageState = (nextState: unknown) => {
+      if (!nextState || typeof nextState !== 'object') {
+        setStageState(null);
+        return;
+      }
+      const typed = nextState as RemoteStageState;
+      const updatedAt = typeof typed.updatedAt === 'number' ? typed.updatedAt : 0;
+      if (updatedAt === 0 || updatedAt >= lastStateUpdatedAtRef.current) {
+        lastStateUpdatedAtRef.current = updatedAt;
+        setStageState(typed);
+      }
+    };
+
+    const pollHttp = async () => {
+      if (disposed || pollInFlightRef.current) return;
+      pollInFlightRef.current = true;
+      try {
+        const res = await fetch(
+          `/api/remote/controller-poll?roomId=${encodeURIComponent(normalized)}&clientId=${encodeURIComponent(clientId)}`,
+          { cache: 'no-store' }
+        );
+        const data = await parseJsonResponse(res);
+        if (disposed) return;
+        if (res.ok && data.ok) {
+          setHttpConnected(true);
+          setServerError(null);
+          setHostOnline(Boolean(data.hostOnline));
+          if (typeof data.controllerCount === 'number') {
+            setControllerCount(data.controllerCount);
+          }
+          if (data.state !== undefined) {
+            applyStageState(data.state);
+          }
+        } else {
+          setHttpConnected(false);
+          if (typeof data.message === 'string') {
+            setServerError(data.message);
+          }
+        }
+      } catch (err) {
+        if (!disposed) {
+          setHttpConnected(false);
+          if (err instanceof Error && err.message === 'NON_JSON_RESPONSE') {
+            setServerError('ลิงก์นี้ติดสิทธิ์การเข้าถึงหรือเปิดคนละโดเมนกับหน้าเวที (กรุณาใช้ Shared App URL เดียวกันทั้ง 2 เครื่อง)');
+          } else {
+            setServerError('ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์ได้ กรุณาตรวจสอบอินเทอร์เน็ต');
+          }
+        }
+      } finally {
+        pollInFlightRef.current = false;
+      }
+    };
+
+    const scheduleHttpPoll = () => {
+      if (disposed) return;
+      const wsOpen = Boolean(wsRef.current && wsRef.current.readyState === WebSocket.OPEN);
+      const delay = wsOpen ? 2800 : 450;
+      pollTimer = window.setTimeout(async () => {
+        await pollHttp();
+        scheduleHttpPoll();
+      }, delay);
+    };
+
+    const connectWs = () => {
       if (disposed) return;
       try {
         const ws = new WebSocket(getWsUrl());
@@ -225,8 +427,16 @@ export function useRemoteController(roomId: string) {
             return;
           }
           attempt = 0;
-          setIsConnected(true);
-          ws.send(JSON.stringify({ type: 'join', roomId: normalized, role: 'controller' }));
+          setWsConnected(true);
+          setServerError(null);
+          ws.send(
+            JSON.stringify({
+              type: 'join',
+              roomId: normalized,
+              role: 'controller',
+              clientId,
+            })
+          );
         };
 
         ws.onmessage = (event) => {
@@ -242,18 +452,14 @@ export function useRemoteController(roomId: string) {
             if (typeof msg.controllerCount === 'number') {
               setControllerCount(msg.controllerCount);
             }
-            if (msg.state && typeof msg.state === 'object') {
-              setStageState(msg.state as RemoteStageState);
-            } else {
-              setStageState(null);
-            }
+            applyStageState(msg.state);
           } else if (msg.type === 'presence') {
             setHostOnline(Boolean(msg.hostOnline));
             if (typeof msg.controllerCount === 'number') {
               setControllerCount(msg.controllerCount);
             }
           } else if (msg.type === 'state' && msg.state && typeof msg.state === 'object') {
-            setStageState(msg.state as RemoteStageState);
+            applyStageState(msg.state);
           } else if (msg.type === 'command:ack') {
             setPendingActionId((cur) => (cur === msg.actionId ? null : cur));
             if (!msg.accepted && typeof msg.reason === 'string') {
@@ -269,43 +475,80 @@ export function useRemoteController(roomId: string) {
             wsRef.current = null;
           }
           if (disposed) return;
-          setIsConnected(false);
-          setHostOnline(false);
-          const delay = Math.min(4000, 800 * Math.pow(1.4, attempt));
+          setWsConnected(false);
+          const delay = Math.min(5000, 1000 * Math.pow(1.4, attempt));
           attempt += 1;
-          reconnectTimer = window.setTimeout(connect, delay);
+          reconnectTimer = window.setTimeout(connectWs, delay);
         };
 
         ws.onerror = () => {
-          // Let onclose trigger reconnect
+          // HTTP polling remains active seamlessly
         };
       } catch {
         if (!disposed) {
-          setIsConnected(false);
-          reconnectTimer = window.setTimeout(connect, 2000);
+          setWsConnected(false);
+          reconnectTimer = window.setTimeout(connectWs, 2500);
         }
       }
     };
 
-    connect();
+    void pollHttp().then(() => {
+      scheduleHttpPoll();
+    });
+    connectWs();
 
     return () => {
       disposed = true;
       if (reconnectTimer !== null) window.clearTimeout(reconnectTimer);
+      if (pollTimer !== null) window.clearTimeout(pollTimer);
       const ws = wsRef.current;
       wsRef.current = null;
       if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) {
         ws.close();
       }
-      setIsConnected(false);
+      fetch('/api/remote/controller-leave', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ roomId: normalized, clientId }),
+        keepalive: true,
+      }).catch(() => {});
+      setWsConnected(false);
+      setHttpConnected(false);
       setHostOnline(false);
     };
   }, [roomId, showFeedback]);
 
+  const sendCommandViaHttp = useCallback(
+    async (normalizedRoom: string, command: RemoteCommandType, actionId: string) => {
+      try {
+        const res = await fetch('/api/remote/command', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          cache: 'no-store',
+          body: JSON.stringify({
+            roomId: normalizedRoom,
+            clientId: clientIdRef.current,
+            command,
+            actionId,
+          }),
+        });
+        const data = await parseJsonResponse(res);
+        setPendingActionId((cur) => (cur === actionId ? null : cur));
+        if (!data.accepted && typeof data.reason === 'string') {
+          showFeedback(data.reason, true);
+        }
+      } catch {
+        setPendingActionId((cur) => (cur === actionId ? null : cur));
+        showFeedback('ส่งคำสั่งไม่สำเร็จ กรุณาลองใหม่', true);
+      }
+    },
+    [showFeedback]
+  );
+
   const sendCommand = useCallback(
     (command: RemoteCommandType) => {
-      const ws = wsRef.current;
-      if (!ws || ws.readyState !== WebSocket.OPEN) {
+      const normalized = normalizeRoomCode(roomId);
+      if (!isConnected || normalized.length < 4) {
         showFeedback('กำลังเชื่อมต่อเซิร์ฟเวอร์ กรุณารอสักครู่', true);
         return false;
       }
@@ -315,16 +558,30 @@ export function useRemoteController(roomId: string) {
       }
       const actionId = `cmd-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
       setPendingActionId(actionId);
-      try {
-        ws.send(JSON.stringify({ type: 'remote:command', command, actionId }));
-        return true;
-      } catch {
-        setPendingActionId(null);
-        showFeedback('ส่งคำสั่งไม่สำเร็จ กรุณาลองใหม่', true);
-        return false;
+
+      const ws = wsRef.current;
+      if (ws && ws.readyState === WebSocket.OPEN) {
+        try {
+          ws.send(JSON.stringify({ type: 'remote:command', command, actionId }));
+          // Safety fallback if WS frame is stalled through a proxy
+          window.setTimeout(() => {
+            setPendingActionId((cur) => {
+              if (cur === actionId) {
+                void sendCommandViaHttp(normalized, command, actionId);
+              }
+              return cur;
+            });
+          }, 900);
+          return true;
+        } catch {
+          // Fall through to HTTP POST immediately
+        }
       }
+
+      void sendCommandViaHttp(normalized, command, actionId);
+      return true;
     },
-    [hostOnline, showFeedback]
+    [hostOnline, isConnected, roomId, sendCommandViaHttp, showFeedback]
   );
 
   return {
@@ -332,6 +589,7 @@ export function useRemoteController(roomId: string) {
     hostOnline,
     controllerCount,
     stageState,
+    serverError,
     feedback,
     isSending: pendingActionId !== null,
     sendCommand,

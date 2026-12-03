@@ -73,9 +73,29 @@ export const RemotePairingModal: React.FC<RemotePairingModalProps> = ({
 
   if (!isOpen) return null;
 
+  const isDevPreviewHost =
+    typeof window !== 'undefined' && window.location.hostname.startsWith('ais-dev-');
+
   const copyText = async (value: string, type: 'link' | 'code') => {
+    let copied = false;
     try {
       await navigator.clipboard.writeText(value);
+      copied = true;
+    } catch {
+      try {
+        const ta = document.createElement('textarea');
+        ta.value = value;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        copied = document.execCommand('copy');
+        document.body.removeChild(ta);
+      } catch {
+        copied = false;
+      }
+    }
+    if (copied) {
       if (type === 'link') {
         setCopiedLink(true);
         window.setTimeout(() => setCopiedLink(false), 2000);
@@ -83,8 +103,6 @@ export const RemotePairingModal: React.FC<RemotePairingModalProps> = ({
         setCopiedCode(true);
         window.setTimeout(() => setCopiedCode(false), 2000);
       }
-    } catch {
-      // Ignore clipboard failures
     }
   };
 
@@ -235,6 +253,12 @@ export const RemotePairingModal: React.FC<RemotePairingModalProps> = ({
               )}
             </button>
           </div>
+
+          {isDevPreviewHost && (
+            <div className="rounded-xl border border-amber-400/40 bg-amber-500/10 px-3 py-2 text-[11px] leading-relaxed text-amber-800 dark:text-amber-200">
+              หากเชื่อมจากมือถือหรือเครื่องอื่น กรุณาเปิดแอปผ่านลิงก์ <span className="font-semibold">Shared App</span> เดียวกันบนทั้งเครื่องเวทีและเครื่องรีโมท
+            </div>
+          )}
 
           <div className="flex items-center justify-between pt-2 text-xs text-slate-500 dark:text-slate-400">
             <span>อีกเครื่องต้องใช้เป็นตัวรีโมท?</span>

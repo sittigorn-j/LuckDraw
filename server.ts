@@ -40,10 +40,20 @@ interface RemoteStageState {
   updatedAt: number;
 }
 
+interface PendingHostCommand {
+  command: RemoteCommandType;
+  actionId: string;
+}
+
 interface RoomRecord {
   id: string;
   host: WebSocket | null;
+  hostClientId: string | null;
+  httpHostId: string | null;
+  httpHostLastSeen: number;
   controllers: Set<WebSocket>;
+  httpControllers: Map<string, number>;
+  pendingHostCommands: PendingHostCommand[];
   state: RemoteStageState | null;
   processedActions: Set<string>;
   cleanupTimer: ReturnType<typeof setTimeout> | null;
@@ -52,14 +62,24 @@ interface RoomRecord {
 interface ClientMeta {
   roomId: string | null;
   role: ClientRole | null;
+  clientId: string | null;
   isAlive: boolean;
 }
+
+const HTTP_HOST_TTL_MS = 6500;
+const HTTP_CONTROLLER_TTL_MS = 7000;
 
 function normalizeRoomId(raw: unknown): string | null {
   if (typeof raw !== 'string') return null;
   const cleaned = raw.trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
   if (cleaned.length < 4 || cleaned.length > 12) return null;
   return cleaned;
+}
+
+function normalizeClientId(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null;
+  const cleaned = raw.trim().replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 48);
+  return cleaned.length > 0 ? cleaned : null;
 }
 
 function sendJson(ws: WebSocket | null, payload: unknown): void {
@@ -76,27 +96,7 @@ async function startServer(): Promise<void> {
   const port = Number(process.env.PORT) || 3000;
   const isProd = process.env.NODE_ENV === 'production';
 
-  app.get('/api/health', (_req, res) => {
-    res.json({ ok: true });
-  });
-
-  if (isProd) {
-    const distDir = path.resolve(__dirname, 'dist');
-    app.use(express.static(distDir));
-    app.get('*', (_req, res) => {
-      res.sendFile(path.join(distDir, 'index.html'));
-    });
-  } else {
-    const { createServer: createViteServer } = await import('vite');
-    const vite = await createViteServer({
-      server: { middlewareMode: true },
-      appType: 'spa',
-    });
-    app.use(vite.middlewares);
-  }
-
-  const server = http.createServer(app);
-  const wss = new WebSocketServer({ noServer: true });
+  app.use(express.json({ limit: '256kb' }));
 
   const rooms = new Map<string, RoomRecord>();
   const clientMeta = new WeakMap<WebSocket, ClientMeta>();
@@ -107,7 +107,12 @@ async function startServer(): Promise<void> {
       room = {
         id: roomId,
         host: null,
+        hostClientId: null,
+        httpHostId: null,
+        httpHostLastSeen: 0,
         controllers: new Set(),
+        httpControllers: new Map(),
+        pendingHostCommands: [],
         state: null,
         processedActions: new Set(),
         cleanupTimer: null,
@@ -121,12 +126,69 @@ async function startServer(): Promise<void> {
     return room;
   };
 
+  const pruneHttpClients = (room: RoomRecord, now = Date.now()): boolean => {
+    let changed = false;
+    if (room.httpHostId && now - room.httpHostLastSeen > HTTP_HOST_TTL_MS) {
+      room.httpHostId = null;
+      room.httpHostLastSeen = 0;
+      changed = true;
+    }
+    for (const [cid, lastSeen] of room.httpControllers.entries()) {
+      if (now - lastSeen > HTTP_CONTROLLER_TTL_MS) {
+        room.httpControllers.delete(cid);
+        changed = true;
+      }
+    }
+    return changed;
+  };
+
+  const isHostOnline = (room: RoomRecord, now = Date.now()): boolean => {
+    pruneHttpClients(room, now);
+    const wsOpen = Boolean(room.host && room.host.readyState === WebSocket.OPEN);
+    const httpAlive = Boolean(room.httpHostId && now - room.httpHostLastSeen <= HTTP_HOST_TTL_MS);
+    return wsOpen || httpAlive;
+  };
+
+  const getControllerCount = (room: RoomRecord, now = Date.now()): number => {
+    pruneHttpClients(room, now);
+    const uniqueIds = new Set<string>();
+    let anonymousIdx = 0;
+    for (const ctrl of room.controllers) {
+      if (ctrl.readyState !== WebSocket.OPEN) continue;
+      const meta = clientMeta.get(ctrl);
+      if (meta?.clientId) {
+        uniqueIds.add(meta.clientId);
+      } else {
+        uniqueIds.add(`ws-anon-${anonymousIdx++}`);
+      }
+    }
+    for (const cid of room.httpControllers.keys()) {
+      uniqueIds.add(cid);
+    }
+    return uniqueIds.size;
+  };
+
   const scheduleCleanupIfEmpty = (room: RoomRecord): void => {
-    if (room.host || room.controllers.size > 0) return;
+    pruneHttpClients(room);
+    if (
+      room.host ||
+      room.httpHostId ||
+      room.controllers.size > 0 ||
+      room.httpControllers.size > 0
+    ) {
+      return;
+    }
     if (room.cleanupTimer) clearTimeout(room.cleanupTimer);
     room.cleanupTimer = setTimeout(() => {
       const latest = rooms.get(room.id);
-      if (latest && !latest.host && latest.controllers.size === 0) {
+      if (!latest) return;
+      pruneHttpClients(latest);
+      if (
+        !latest.host &&
+        !latest.httpHostId &&
+        latest.controllers.size === 0 &&
+        latest.httpControllers.size === 0
+      ) {
         rooms.delete(room.id);
       }
     }, 120_000);
@@ -135,8 +197,8 @@ async function startServer(): Promise<void> {
   const broadcastPresence = (room: RoomRecord): void => {
     const payload = {
       type: 'presence',
-      hostOnline: Boolean(room.host && room.host.readyState === WebSocket.OPEN),
-      controllerCount: room.controllers.size,
+      hostOnline: isHostOnline(room),
+      controllerCount: getControllerCount(room),
     };
     sendJson(room.host, payload);
     for (const ctrl of room.controllers) {
@@ -151,17 +213,20 @@ async function startServer(): Promise<void> {
     if (!room) {
       meta.roomId = null;
       meta.role = null;
+      meta.clientId = null;
       return;
     }
 
     if (meta.role === 'host' && room.host === ws) {
       room.host = null;
+      room.hostClientId = null;
     } else if (meta.role === 'controller') {
       room.controllers.delete(ws);
     }
 
     meta.roomId = null;
     meta.role = null;
+    meta.clientId = null;
     broadcastPresence(room);
     scheduleCleanupIfEmpty(room);
   };
@@ -204,6 +269,208 @@ async function startServer(): Promise<void> {
     return { ok: false, reason: 'คำสั่งไม่ถูกต้อง' };
   };
 
+  const dispatchCommandToRoom = (
+    room: RoomRecord,
+    command: RemoteCommandType,
+    actionId: string
+  ): { accepted: boolean; reason?: string } => {
+    if (room.processedActions.has(actionId)) {
+      return { accepted: true };
+    }
+
+    if (!isHostOnline(room)) {
+      return {
+        accepted: false,
+        reason: 'หน้าจอเวทีหลักยังไม่ได้เชื่อมต่อ',
+      };
+    }
+
+    const validation = isCommandAllowed(command, room.state);
+    if (!validation.ok) {
+      return {
+        accepted: false,
+        reason: validation.reason,
+      };
+    }
+
+    room.processedActions.add(actionId);
+    if (room.processedActions.size > 300) {
+      const oldest = room.processedActions.values().next().value;
+      if (oldest) room.processedActions.delete(oldest);
+    }
+
+    // Deliver via WebSocket immediately when available AND enqueue for HTTP fallback
+    // (host deduplicates by actionId so cross-transport delivery stays idempotent).
+    sendJson(room.host, {
+      type: 'command',
+      command,
+      actionId,
+    });
+
+    if (room.httpHostId || !room.host || room.host.readyState !== WebSocket.OPEN) {
+      room.pendingHostCommands.push({ command, actionId });
+      if (room.pendingHostCommands.length > 25) {
+        room.pendingHostCommands.shift();
+      }
+    }
+
+    return { accepted: true };
+  };
+
+  app.get('/api/health', (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ ok: true });
+  });
+
+  app.post('/api/remote/host-sync', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const body = (req.body || {}) as Record<string, unknown>;
+    const roomId = normalizeRoomId(body.roomId);
+    const clientId = normalizeClientId(body.clientId) || 'http-host';
+    if (!roomId) {
+      res.status(400).json({ ok: false, message: 'รหัสห้องไม่ถูกต้อง (ต้องมี 4-12 ตัวอักษร/ตัวเลข)' });
+      return;
+    }
+
+    const room = getOrCreateRoom(roomId);
+    const wasHostOnline = isHostOnline(room);
+    room.httpHostId = clientId;
+    room.httpHostLastSeen = Date.now();
+
+    const state = body.state as RemoteStageState | undefined;
+    if (state && typeof state === 'object') {
+      room.state = state;
+      for (const ctrl of room.controllers) {
+        sendJson(ctrl, { type: 'state', state });
+      }
+    }
+
+    if (!wasHostOnline) {
+      broadcastPresence(room);
+    }
+
+    const commands = room.pendingHostCommands.splice(0, room.pendingHostCommands.length);
+    res.json({
+      ok: true,
+      roomId,
+      hostOnline: true,
+      controllerCount: getControllerCount(room),
+      commands,
+    });
+  });
+
+  app.post('/api/remote/host-leave', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const body = (req.body || {}) as Record<string, unknown>;
+    const roomId = normalizeRoomId(body.roomId);
+    const clientId = normalizeClientId(body.clientId);
+    if (!roomId) {
+      res.json({ ok: true });
+      return;
+    }
+    const room = rooms.get(roomId);
+    if (room && (!clientId || room.httpHostId === clientId)) {
+      room.httpHostId = null;
+      room.httpHostLastSeen = 0;
+      broadcastPresence(room);
+      scheduleCleanupIfEmpty(room);
+    }
+    res.json({ ok: true });
+  });
+
+  app.get('/api/remote/controller-poll', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const roomId = normalizeRoomId(req.query.roomId);
+    const clientId = normalizeClientId(req.query.clientId);
+    if (!roomId) {
+      res.status(400).json({ ok: false, message: 'รหัสห้องไม่ถูกต้อง (ต้องมี 4-12 ตัวอักษร/ตัวเลข)' });
+      return;
+    }
+
+    const room = getOrCreateRoom(roomId);
+    const hadClient = clientId ? room.httpControllers.has(clientId) : false;
+    if (clientId) {
+      room.httpControllers.set(clientId, Date.now());
+    }
+
+    const hostOnline = isHostOnline(room);
+    const controllerCount = getControllerCount(room);
+
+    if (clientId && !hadClient) {
+      broadcastPresence(room);
+    }
+
+    res.json({
+      ok: true,
+      roomId,
+      hostOnline,
+      controllerCount,
+      state: room.state,
+    });
+  });
+
+  app.post('/api/remote/controller-leave', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const body = (req.body || {}) as Record<string, unknown>;
+    const roomId = normalizeRoomId(body.roomId);
+    const clientId = normalizeClientId(body.clientId);
+    if (!roomId || !clientId) {
+      res.json({ ok: true });
+      return;
+    }
+    const room = rooms.get(roomId);
+    if (room && room.httpControllers.delete(clientId)) {
+      broadcastPresence(room);
+      scheduleCleanupIfEmpty(room);
+    }
+    res.json({ ok: true });
+  });
+
+  app.post('/api/remote/command', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const body = (req.body || {}) as Record<string, unknown>;
+    const roomId = normalizeRoomId(body.roomId);
+    const clientId = normalizeClientId(body.clientId);
+    const command = body.command as RemoteCommandType | undefined;
+    const actionId = typeof body.actionId === 'string' ? body.actionId : '';
+
+    if (!roomId || !command || !actionId) {
+      res.status(400).json({ ok: false, accepted: false, reason: 'ข้อมูลคำสั่งไม่ครบถ้วน' });
+      return;
+    }
+
+    const room = getOrCreateRoom(roomId);
+    if (clientId) {
+      room.httpControllers.set(clientId, Date.now());
+    }
+
+    const result = dispatchCommandToRoom(room, command, actionId);
+    res.json({
+      ok: true,
+      actionId,
+      accepted: result.accepted,
+      reason: result.reason,
+    });
+  });
+
+  if (isProd) {
+    const distDir = path.resolve(__dirname, 'dist');
+    app.use(express.static(distDir));
+    app.get('*', (_req, res) => {
+      res.sendFile(path.join(distDir, 'index.html'));
+    });
+  } else {
+    const { createServer: createViteServer } = await import('vite');
+    const vite = await createViteServer({
+      server: { middlewareMode: true },
+      appType: 'spa',
+    });
+    app.use(vite.middlewares);
+  }
+
+  const server = http.createServer(app);
+  const wss = new WebSocketServer({ noServer: true });
+
   server.on('upgrade', (req, socket, head) => {
     try {
       const url = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
@@ -219,7 +486,7 @@ async function startServer(): Promise<void> {
   });
 
   wss.on('connection', (ws) => {
-    clientMeta.set(ws, { roomId: null, role: null, isAlive: true });
+    clientMeta.set(ws, { roomId: null, role: null, clientId: null, isAlive: true });
 
     ws.on('pong', () => {
       const meta = clientMeta.get(ws);
@@ -239,6 +506,7 @@ async function startServer(): Promise<void> {
         const roomId = normalizeRoomId(msg.roomId);
         const role: ClientRole | null =
           msg.role === 'host' ? 'host' : msg.role === 'controller' ? 'controller' : null;
+        const clientId = normalizeClientId(msg.clientId);
         if (!roomId || !role) {
           sendJson(ws, { type: 'error', message: 'รหัสห้องไม่ถูกต้อง (ต้องมี 4-12 ตัวอักษร/ตัวเลข)' });
           return;
@@ -246,13 +514,24 @@ async function startServer(): Promise<void> {
 
         detachFromRoom(ws);
         const room = getOrCreateRoom(roomId);
-        const meta = clientMeta.get(ws) || { roomId: null, role: null, isAlive: true };
+        const meta = clientMeta.get(ws) || {
+          roomId: null,
+          role: null,
+          clientId: null,
+          isAlive: true,
+        };
         meta.roomId = roomId;
         meta.role = role;
+        meta.clientId = clientId;
         clientMeta.set(ws, meta);
 
         if (role === 'host') {
-          if (room.host && room.host !== ws && room.host.readyState === WebSocket.OPEN) {
+          if (
+            room.host &&
+            room.host !== ws &&
+            room.host.readyState === WebSocket.OPEN &&
+            (!clientId || room.hostClientId !== clientId)
+          ) {
             sendJson(room.host, {
               type: 'host:replaced',
               message: 'มีการเปิดหน้าเวทีด้วยรหัสห้องเดียวกันจากหน้าต่างอื่น',
@@ -260,6 +539,7 @@ async function startServer(): Promise<void> {
             room.host.close(4001, 'Replaced by newer host');
           }
           room.host = ws;
+          room.hostClientId = clientId;
         } else {
           room.controllers.add(ws);
         }
@@ -268,8 +548,8 @@ async function startServer(): Promise<void> {
           type: 'joined',
           roomId,
           role,
-          hostOnline: Boolean(room.host && room.host.readyState === WebSocket.OPEN),
-          controllerCount: room.controllers.size,
+          hostOnline: isHostOnline(room),
+          controllerCount: getControllerCount(room),
           state: room.state,
         });
         broadcastPresence(room);
@@ -296,44 +576,13 @@ async function startServer(): Promise<void> {
         const actionId = typeof msg.actionId === 'string' ? msg.actionId : '';
         if (!command || !actionId) return;
 
-        if (room.processedActions.has(actionId)) {
-          sendJson(ws, { type: 'command:ack', actionId, accepted: true });
-          return;
-        }
-
-        if (!room.host || room.host.readyState !== WebSocket.OPEN) {
-          sendJson(ws, {
-            type: 'command:ack',
-            actionId,
-            accepted: false,
-            reason: 'หน้าจอเวทีหลักยังไม่ได้เชื่อมต่อ',
-          });
-          return;
-        }
-
-        const validation = isCommandAllowed(command, room.state);
-        if (!validation.ok) {
-          sendJson(ws, {
-            type: 'command:ack',
-            actionId,
-            accepted: false,
-            reason: validation.reason,
-          });
-          return;
-        }
-
-        room.processedActions.add(actionId);
-        if (room.processedActions.size > 300) {
-          const oldest = room.processedActions.values().next().value;
-          if (oldest) room.processedActions.delete(oldest);
-        }
-
-        sendJson(room.host, {
-          type: 'command',
-          command,
+        const result = dispatchCommandToRoom(room, command, actionId);
+        sendJson(ws, {
+          type: 'command:ack',
           actionId,
+          accepted: result.accepted,
+          reason: result.reason,
         });
-        sendJson(ws, { type: 'command:ack', actionId, accepted: true });
       }
     });
 
@@ -358,7 +607,15 @@ async function startServer(): Promise<void> {
       meta.isAlive = false;
       ws.ping();
     }
-  }, 25_000);
+
+    const now = Date.now();
+    for (const room of rooms.values()) {
+      if (pruneHttpClients(room, now)) {
+        broadcastPresence(room);
+        scheduleCleanupIfEmpty(room);
+      }
+    }
+  }, 10_000);
 
   wss.on('close', () => {
     clearInterval(heartbeatInterval);
