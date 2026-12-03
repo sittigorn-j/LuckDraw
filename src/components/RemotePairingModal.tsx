@@ -256,7 +256,7 @@ export const RemotePairingModal: React.FC<RemotePairingModalProps> = ({
 
           {isDevPreviewHost && (
             <div className="rounded-xl border border-amber-400/40 bg-amber-500/10 px-3 py-2 text-[11px] leading-relaxed text-amber-800 dark:text-amber-200">
-              หากเชื่อมจากมือถือหรือเครื่องอื่น กรุณาเปิดแอปผ่านลิงก์ <span className="font-semibold">Shared App</span> เดียวกันบนทั้งเครื่องเวทีและเครื่องรีโมท
+              หน้าพรีวิวพัฒนาต้องใช้บัญชี Google เดียวกันในการเปิดบนมือถือ หรือกด Share App เพื่อใช้ลิงก์สาธารณะกับเครื่องอื่น
             </div>
           )}
 

@@ -66,8 +66,8 @@ interface ClientMeta {
   isAlive: boolean;
 }
 
-const HTTP_HOST_TTL_MS = 6500;
-const HTTP_CONTROLLER_TTL_MS = 7000;
+const HTTP_HOST_TTL_MS = 15_000;
+const HTTP_CONTROLLER_TTL_MS = 15_000;
 
 function normalizeRoomId(raw: unknown): string | null {
   if (typeof raw !== 'string') return null;

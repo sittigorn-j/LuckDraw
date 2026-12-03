@@ -68,9 +68,8 @@ export const RemoteControllerView: React.FC<RemoteControllerViewProps> = ({
     return () => window.clearTimeout(t);
   }, [confirmForfeit]);
 
-  const handleRoomSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    const cleaned = normalizeRoomCode(draftCode);
+  const applyRoomCode = (code: string) => {
+    const cleaned = normalizeRoomCode(code);
     if (cleaned.length < 4) return;
     setActiveRoomCode(cleaned);
     setDraftCode(cleaned);
@@ -78,6 +77,21 @@ export const RemoteControllerView: React.FC<RemoteControllerViewProps> = ({
     const url = new URL(window.location.href);
     url.searchParams.set('remote', cleaned);
     window.history.replaceState({}, '', url.toString());
+  };
+
+  useEffect(() => {
+    if (!isEditingRoom) return;
+    const cleaned = normalizeRoomCode(draftCode);
+    if (cleaned.length !== 6 || cleaned === activeRoomCode) return;
+    const t = window.setTimeout(() => {
+      applyRoomCode(cleaned);
+    }, 450);
+    return () => window.clearTimeout(t);
+  }, [draftCode, activeRoomCode, isEditingRoom]);
+
+  const handleRoomSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    applyRoomCode(draftCode);
   };
 
   const canDraw =
@@ -252,7 +266,6 @@ export const RemoteControllerView: React.FC<RemoteControllerViewProps> = ({
               <div className="mt-3 max-w-sm space-y-1.5 text-left text-xs text-slate-600 dark:text-slate-300">
                 <p>1. เปิดแท็บ <span className="font-semibold text-slate-900 dark:text-white">&quot;เวทีจับฉลาก&quot;</span> บนคอมพิวเตอร์หลักค้างไว้</p>
                 <p>2. ตรวจสอบว่ารหัสห้องตรงกัน (<span className="font-mono font-bold text-amber-600 dark:text-amber-400">{activeRoomCode || '-'}</span>)</p>
-                <p>3. เปิดทั้งเครื่องเวทีและเครื่องรีโมทจากลิงก์เว็บเดียวกัน (เช่น ลิงก์ Share App เดียวกันทั้ง 2 เครื่อง)</p>
               </div>
             )}
             {!isEditingRoom && (
