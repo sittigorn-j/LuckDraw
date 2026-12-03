@@ -13,23 +13,35 @@ import {
   Play,
   Layers,
   Grid2x2,
-  CreditCard,
+  Disc3,
   Square,
   Clock,
   Sun,
   Moon,
+  Smartphone,
 } from 'lucide-react';
 import type {
   DrawAnimationMode,
   EventBanner,
   Participant,
   Prize,
+  RemoteCommandType,
+  RemoteStageState,
+  StagePhase,
   StopMode,
   ThemeMode,
+  WheelSliceSize,
   WinnerRecord,
 } from '../types/raffle';
 import { soundEngine } from '../utils/soundEngine';
 import { StageBannerSlot } from './StageBannerSlot';
+import { RemotePairingModal } from './RemotePairingModal';
+import {
+  generateRoomCode,
+  loadOrCreateHostRoomCode,
+  saveHostRoomCode,
+  useRemoteHost,
+} from '../hooks/useRemoteControl';
 
 interface DrawStageProps {
   participants: Participant[];
@@ -41,6 +53,8 @@ interface DrawStageProps {
   onChangeDrawCount: (count: number) => void;
   animationMode: DrawAnimationMode;
   onChangeAnimationMode: (mode: DrawAnimationMode) => void;
+  wheelSliceSize: WheelSliceSize;
+  onChangeWheelSliceSize: (size: WheelSliceSize) => void;
   drawDurationSec: number;
   onChangeDrawDurationSec: (sec: number) => void;
   stopMode: StopMode;
@@ -64,9 +78,8 @@ interface DrawStageProps {
   onForfeitRecord: (recordId: string) => void;
   onOpenImport: () => void;
   onLoadSample: () => void;
+  onSwitchToRemoteMode: (prefillCode?: string) => void;
 }
-
-type StagePhase = 'IDLE' | 'DRAWING' | 'REVEALED';
 
 function secureRandomInt(max: number): number {
   if (max <= 1) return 0;
@@ -139,6 +152,85 @@ function buildReelStrip(
   };
 }
 
+const WHEEL_SLICE_COLORS = [
+  '#B45309',
+  '#1E293B',
+  '#047857',
+  '#334155',
+  '#9F1239',
+  '#0F766E',
+];
+
+function polarToCartesian(cx: number, cy: number, r: number, angleDeg: number) {
+  const rad = (angleDeg * Math.PI) / 180;
+  return {
+    x: cx + r * Math.sin(rad),
+    y: cy - r * Math.cos(rad),
+  };
+}
+
+function describeWheelSlice(
+  cx: number,
+  cy: number,
+  r: number,
+  startDeg: number,
+  endDeg: number
+): string {
+  const start = polarToCartesian(cx, cy, r, endDeg);
+  const end = polarToCartesian(cx, cy, r, startDeg);
+  const largeArc = endDeg - startDeg <= 180 ? '0' : '1';
+  return `M ${cx} ${cy} L ${start.x.toFixed(2)} ${start.y.toFixed(2)} A ${r} ${r} 0 ${largeArc} 0 ${end.x.toFixed(2)} ${end.y.toFixed(2)} Z`;
+}
+
+function getSliceIndexAtPointer(angleDeg: number, sliceCount: number): number {
+  if (sliceCount <= 0) return 0;
+  const sliceAngle = 360 / sliceCount;
+  const rel = (((-angleDeg % 360) + 360) % 360);
+  return Math.round(rel / sliceAngle) % sliceCount;
+}
+
+function buildWheelSlices(
+  pool: Participant[],
+  winners: Participant[],
+  sliceSize: WheelSliceSize
+): { slices: Participant[]; winnerSliceIndices: number[] } {
+  const baseCount = sliceSize === 'large' ? 10 : sliceSize === 'small' ? 24 : 16;
+  const sliceCount = Math.max(
+    baseCount,
+    winners.length > 5 ? winners.length + 2 : winners.length
+  );
+  const winnerIds = new Set(winners.map((w) => w.id));
+  const others = pool.filter((p) => !winnerIds.has(p.id));
+  const shuffledOthers = [...others];
+  for (let i = shuffledOthers.length - 1; i > 0; i--) {
+    const j = secureRandomInt(i + 1);
+    [shuffledOthers[i], shuffledOthers[j]] = [shuffledOthers[j], shuffledOthers[i]];
+  }
+
+  const slots: Array<Participant | null> = Array(sliceCount).fill(null);
+  const winnerSliceIndices: number[] = [];
+
+  winners.forEach((w, idx) => {
+    let slotIdx = Math.floor((idx * sliceCount) / Math.max(1, winners.length));
+    while (slots[slotIdx] !== null) {
+      slotIdx = (slotIdx + 1) % sliceCount;
+    }
+    slots[slotIdx] = w;
+    winnerSliceIndices.push(slotIdx);
+  });
+
+  const fillerSource = shuffledOthers.length > 0 ? shuffledOthers : winners;
+  let fillCursor = 0;
+  const slices: Participant[] = slots.map((item) => {
+    if (item) return item;
+    const picked = fillerSource[fillCursor % fillerSource.length];
+    fillCursor++;
+    return picked;
+  });
+
+  return { slices, winnerSliceIndices };
+}
+
 export const DrawStage: React.FC<DrawStageProps> = ({
   participants,
   eligibleParticipants,
@@ -149,6 +241,8 @@ export const DrawStage: React.FC<DrawStageProps> = ({
   onChangeDrawCount,
   animationMode,
   onChangeAnimationMode,
+  wheelSliceSize,
+  onChangeWheelSliceSize,
   drawDurationSec,
   onChangeDrawDurationSec,
   stopMode,
@@ -172,8 +266,11 @@ export const DrawStage: React.FC<DrawStageProps> = ({
   onForfeitRecord,
   onOpenImport,
   onLoadSample,
+  onSwitchToRemoteMode,
 }) => {
   const [phase, setPhase] = useState<StagePhase>('IDLE');
+  const [remoteRoomCode, setRemoteRoomCode] = useState<string>(() => loadOrCreateHostRoomCode());
+  const [isRemoteModalOpen, setIsRemoteModalOpen] = useState(false);
   const [revealedRecords, setRevealedRecords] = useState<WinnerRecord[]>([]);
   const [activeWinners, setActiveWinners] = useState<Participant[]>([]);
   const [isStopping, setIsStopping] = useState(false);
@@ -197,21 +294,32 @@ export const DrawStage: React.FC<DrawStageProps> = ({
     height: 315,
   });
 
-  // Cards mode state
-  const [cardDisplayNames, setCardDisplayNames] = useState<Participant[]>([]);
-  const [cardFlipped, setCardFlipped] = useState<boolean[]>([]);
+  // Wheel mode state
+  const [wheelSlices, setWheelSlices] = useState<Participant[]>([]);
+  const [wheelAngle, setWheelAngle] = useState<number>(0);
+  const [wheelPointerSliceIdx, setWheelPointerSliceIdx] = useState<number>(0);
+  const [wheelPointerKick, setWheelPointerKick] = useState<boolean>(false);
+  const [wheelLockedWinners, setWheelLockedWinners] = useState<Participant[]>([]);
+  const [wheelFinalWinnerSliceIdx, setWheelFinalWinnerSliceIdx] = useState<number | null>(null);
+  const wheelKickTimerRef = useRef<number | null>(null);
 
   const rafRef = useRef<number | null>(null);
   const timersRef = useRef<number[]>([]);
   const manualStopTriggerRef = useRef<(() => void) | null>(null);
 
   const clearAnimations = useCallback(() => {
+    soundEngine.stopTension();
     if (rafRef.current !== null) {
       cancelAnimationFrame(rafRef.current);
       rafRef.current = null;
     }
     timersRef.current.forEach((id) => window.clearTimeout(id));
     timersRef.current = [];
+    if (wheelKickTimerRef.current !== null) {
+      window.clearTimeout(wheelKickTimerRef.current);
+      wheelKickTimerRef.current = null;
+    }
+    setWheelPointerKick(false);
     manualStopTriggerRef.current = null;
     setIsStopping(false);
     setRemainingSec(null);
@@ -300,6 +408,7 @@ export const DrawStage: React.FC<DrawStageProps> = ({
 
   const finishDraw = useCallback(
     (winners: Participant[]) => {
+      soundEngine.stopTension();
       setIsStopping(false);
       setRemainingSec(null);
       manualStopTriggerRef.current = null;
@@ -356,6 +465,7 @@ export const DrawStage: React.FC<DrawStageProps> = ({
         const frame = (now: number) => {
           const elapsed = now - startTime;
           setRemainingSec(Math.max(0, (totalDuration - elapsed) / 1000));
+          soundEngine.updateTension(elapsed / Math.max(1, totalDuration));
           let allDone = true;
 
           const nextOffsets = strips.map((_, idx) => {
@@ -511,6 +621,7 @@ export const DrawStage: React.FC<DrawStageProps> = ({
           const currentIdx = path[step];
           setSpotlightActiveIdx(currentIdx);
           setSpotlightTrailIdx((old) => [currentIdx, ...old].slice(0, 3));
+          soundEngine.updateTension(step / Math.max(1, totalHops));
           soundEngine.playTick(1 - step / totalHops);
 
           if (step < path.length - 1) {
@@ -571,106 +682,179 @@ export const DrawStage: React.FC<DrawStageProps> = ({
     [eligibleParticipants, finishDraw, stopMode, drawDurationSec]
   );
 
-  const runCardsAnimation = useCallback(
+  const runWheelAnimation = useCallback(
     (winners: Participant[]) => {
-      setCardDisplayNames(
-        winners.map(() => eligibleParticipants[secureRandomInt(eligibleParticipants.length)])
+      const { slices, winnerSliceIndices } = buildWheelSlices(
+        eligibleParticipants,
+        winners,
+        wheelSliceSize
       );
-      setCardFlipped(winners.map(() => false));
+      const sliceCount = slices.length;
+      const sliceAngle = 360 / sliceCount;
+      const featuredSliceIdx = winnerSliceIndices[winnerSliceIndices.length - 1] ?? 0;
+      const alignedMod = (((360 - featuredSliceIdx * sliceAngle) % 360) + 360) % 360;
 
-      const flipStepMs = winners.length > 5 ? 160 : 340;
+      setWheelSlices(slices);
+      setWheelAngle(0);
+      setWheelPointerSliceIdx(0);
+      setWheelPointerKick(false);
+      setWheelLockedWinners([]);
+      setWheelFinalWinnerSliceIdx(null);
 
-      const revealCards = () => {
-        setCardDisplayNames(winners);
-        winners.forEach((_, idx) => {
-          const flipTimer = window.setTimeout(() => {
-            setCardFlipped((prev) => {
-              const next = [...prev];
-              next[idx] = true;
-              return next;
-            });
-            soundEngine.playLock(idx);
-          }, 180 + idx * flipStepMs);
-          timersRef.current.push(flipTimer);
-        });
-
-        const doneTimer = window.setTimeout(() => {
-          finishDraw(winners);
-        }, 180 + winners.length * flipStepMs + 380);
-        timersRef.current.push(doneTimer);
+      const triggerKick = () => {
+        setWheelPointerKick(true);
+        if (wheelKickTimerRef.current !== null) {
+          window.clearTimeout(wheelKickTimerRef.current);
+        }
+        wheelKickTimerRef.current = window.setTimeout(() => {
+          setWheelPointerKick(false);
+        }, 65);
       };
 
       if (stopMode === 'auto') {
-        const durationMs = Math.max(800, Math.min(60000, drawDurationSec * 1000));
-        const flipReserve = Math.min(durationMs * 0.45, 180 + winners.length * flipStepMs);
-        const shuffleBudget = Math.max(500, durationMs - flipReserve);
-        const maxTicks = Math.max(8, Math.min(90, Math.round(shuffleBudget / 105)));
-
-        const weights = Array.from({ length: maxTicks }, (_, i) => {
-          const p = i / Math.max(1, maxTicks - 1);
-          return 0.45 + Math.pow(p, 2.2) * 1.8;
-        });
-        const wSum = weights.reduce((a, b) => a + b, 0) || 1;
-        const delays = weights.map((w) => (w / wSum) * shuffleBudget);
-
+        const durationMs = Math.max(1000, Math.min(60000, drawDurationSec * 1000));
+        const spins = Math.max(4, Math.min(18, Math.round((durationMs / 1000) * 1.45)));
+        const targetAngle = spins * 360 + alignedMod;
         const startTime = performance.now();
-        const countdownTimer = window.setInterval(() => {
-          const left = Math.max(0, (durationMs - (performance.now() - startTime)) / 1000);
-          setRemainingSec(left);
-        }, 80);
-        timersRef.current.push(countdownTimer as unknown as number);
+        let lastSliceIdx = 0;
+        let lockedCount = 0;
 
-        let ticks = 0;
-        const cycleNames = () => {
-          setCardDisplayNames(
-            winners.map(() => eligibleParticipants[secureRandomInt(eligibleParticipants.length)])
-          );
-          soundEngine.playTick(0.9 - (ticks / maxTicks) * 0.4);
+        const frame = (now: number) => {
+          const elapsed = now - startTime;
+          const progress = Math.min(1, elapsed / durationMs);
+          setRemainingSec(Math.max(0, (durationMs - elapsed) / 1000));
+          soundEngine.updateTension(progress);
 
-          if (ticks < maxTicks - 1) {
-            const delay = delays[ticks];
-            ticks++;
-            const t = window.setTimeout(cycleNames, delay);
-            timersRef.current.push(t);
+          const eased = 1 - Math.pow(1 - progress, 4.2);
+          const currentAngle = eased * targetAngle;
+          setWheelAngle(currentAngle);
+
+          const sliceIdx = getSliceIndexAtPointer(currentAngle, sliceCount);
+          if (sliceIdx !== lastSliceIdx && progress < 1) {
+            lastSliceIdx = sliceIdx;
+            setWheelPointerSliceIdx(sliceIdx);
+            triggerKick();
+            soundEngine.playTick(1 - progress * 0.55);
+          }
+
+          if (winners.length > 1) {
+            while (lockedCount < winners.length - 1) {
+              const threshold =
+                0.46 + ((lockedCount + 0.5) / Math.max(1, winners.length - 1)) * 0.46;
+              if (progress >= threshold) {
+                soundEngine.playLock(lockedCount);
+                lockedCount++;
+                setWheelLockedWinners(winners.slice(0, lockedCount));
+              } else {
+                break;
+              }
+            }
+          }
+
+          if (progress < 1) {
+            rafRef.current = requestAnimationFrame(frame);
           } else {
-            window.clearInterval(countdownTimer);
-            setRemainingSec(0);
-            revealCards();
+            setWheelPointerSliceIdx(featuredSliceIdx);
+            setWheelFinalWinnerSliceIdx(featuredSliceIdx);
+            setWheelLockedWinners(winners);
+            soundEngine.playLock(winners.length - 1);
+            const t = window.setTimeout(() => finishDraw(winners), 480);
+            timersRef.current.push(t);
           }
         };
 
-        const t = window.setTimeout(cycleNames, 60);
-        timersRef.current.push(t);
+        rafRef.current = requestAnimationFrame(frame);
         return;
       }
 
-      // Manual stop mode: rapid shuffling until Stop is clicked
-      let stopped = false;
-      const loopCycle = () => {
-        if (stopped) return;
-        setCardDisplayNames(
-          winners.map(() => eligibleParticipants[secureRandomInt(eligibleParticipants.length)])
-        );
-        soundEngine.playTick(0.85);
-        const t = window.setTimeout(loopCycle, 85);
-        timersRef.current.push(t);
+      // Manual stop mode: continuous fast spin until user presses Stop, then smooth 1.15s brake onto winner
+      let currentAngle = 0;
+      let lastFrameTime = performance.now();
+      let lastSliceIdx = 0;
+      let braking = false;
+      const spinDegPerSec = 440;
+
+      const spinLoop = (now: number) => {
+        if (braking) return;
+        const dt = Math.min(0.05, (now - lastFrameTime) / 1000);
+        lastFrameTime = now;
+        currentAngle += dt * spinDegPerSec;
+        setWheelAngle(currentAngle);
+
+        const sliceIdx = getSliceIndexAtPointer(currentAngle, sliceCount);
+        if (sliceIdx !== lastSliceIdx) {
+          lastSliceIdx = sliceIdx;
+          setWheelPointerSliceIdx(sliceIdx);
+          triggerKick();
+          soundEngine.playTick(0.85);
+        }
+
+        rafRef.current = requestAnimationFrame(spinLoop);
       };
 
-      const startTimer = window.setTimeout(loopCycle, 60);
-      timersRef.current.push(startTimer);
+      rafRef.current = requestAnimationFrame(spinLoop);
 
       manualStopTriggerRef.current = () => {
-        stopped = true;
-        timersRef.current.forEach((id) => window.clearTimeout(id));
-        timersRef.current = [];
+        if (braking) return;
+        braking = true;
+        setIsStopping(true);
+        if (rafRef.current !== null) {
+          cancelAnimationFrame(rafRef.current);
+          rafRef.current = null;
+        }
 
-        setCardDisplayNames(winners);
-        setCardFlipped(winners.map(() => true));
-        soundEngine.playLock(0);
-        finishDraw(winners);
+        const brakeStartAngle = currentAngle;
+        const currentMod = ((brakeStartAngle % 360) + 360) % 360;
+        const deltaMod = ((alignedMod - currentMod) + 360) % 360;
+        const brakeTargetAngle = brakeStartAngle + 360 + deltaMod;
+        const brakeDurationMs = 1150;
+        const brakeStartTime = performance.now();
+        let lockedCount = 0;
+
+        const brakeFrame = (now: number) => {
+          const p = Math.min(1, (now - brakeStartTime) / brakeDurationMs);
+          soundEngine.updateTension(0.7 + p * 0.3);
+          const eased = 1 - Math.pow(1 - p, 3.6);
+          const angle = brakeStartAngle + eased * (brakeTargetAngle - brakeStartAngle);
+          setWheelAngle(angle);
+
+          const sliceIdx = getSliceIndexAtPointer(angle, sliceCount);
+          if (sliceIdx !== lastSliceIdx && p < 1) {
+            lastSliceIdx = sliceIdx;
+            setWheelPointerSliceIdx(sliceIdx);
+            triggerKick();
+            soundEngine.playTick(0.85 - p * 0.45);
+          }
+
+          if (winners.length > 1) {
+            while (lockedCount < winners.length - 1) {
+              const threshold = ((lockedCount + 1) / winners.length) * 0.85;
+              if (p >= threshold) {
+                soundEngine.playLock(lockedCount);
+                lockedCount++;
+                setWheelLockedWinners(winners.slice(0, lockedCount));
+              } else {
+                break;
+              }
+            }
+          }
+
+          if (p < 1) {
+            rafRef.current = requestAnimationFrame(brakeFrame);
+          } else {
+            setWheelPointerSliceIdx(featuredSliceIdx);
+            setWheelFinalWinnerSliceIdx(featuredSliceIdx);
+            setWheelLockedWinners(winners);
+            soundEngine.playLock(winners.length - 1);
+            const t = window.setTimeout(() => finishDraw(winners), 320);
+            timersRef.current.push(t);
+          }
+        };
+
+        rafRef.current = requestAnimationFrame(brakeFrame);
       };
     },
-    [eligibleParticipants, finishDraw, stopMode, drawDurationSec]
+    [eligibleParticipants, finishDraw, stopMode, drawDurationSec, wheelSliceSize]
   );
 
   const startDraw = useCallback(() => {
@@ -686,13 +870,14 @@ export const DrawStage: React.FC<DrawStageProps> = ({
     setActiveWinners(winners);
     setPhase('DRAWING');
     soundEngine.playStart();
+    soundEngine.startTension(stopMode === 'auto' ? drawDurationSec : undefined);
 
     if (animationMode === 'slot') {
       runSlotAnimation(winners);
     } else if (animationMode === 'spotlight') {
       runSpotlightAnimation(winners);
     } else {
-      runCardsAnimation(winners);
+      runWheelAnimation(winners);
     }
   }, [
     phase,
@@ -700,9 +885,11 @@ export const DrawStage: React.FC<DrawStageProps> = ({
     effectiveDrawCount,
     clearAnimations,
     animationMode,
+    stopMode,
+    drawDurationSec,
     runSlotAnimation,
     runSpotlightAnimation,
-    runCardsAnimation,
+    runWheelAnimation,
   ]);
 
   const requestManualStop = useCallback(() => {
@@ -746,6 +933,96 @@ export const DrawStage: React.FC<DrawStageProps> = ({
     setRevealedRecords([]);
     setActiveWinners([]);
   }, [clearAnimations]);
+
+  const remoteStageState = useMemo<RemoteStageState>(
+    () => ({
+      phase,
+      prizeName: activePrize ? activePrize.name : 'รอบสุ่มรางวัลทั่วไป',
+      remainingPrizeQty: activePrize ? activePrize.remainingQuantity : null,
+      drawCount,
+      effectiveDrawCount,
+      eligibleCount: eligibleParticipants.length,
+      totalCount: participants.length,
+      animationMode,
+      stopMode,
+      isStopping,
+      nextDrawNumber,
+      winners: revealedRecords.map((r) => ({
+        id: r.id,
+        drawNumber: r.drawNumber,
+        participantName: r.participantName,
+        participantDetail: r.participantDetail,
+        participantDetail2: r.participantDetail2,
+        prizeName: r.prizeName,
+        status: r.status,
+      })),
+      updatedAt: Date.now(),
+    }),
+    [
+      phase,
+      activePrize,
+      drawCount,
+      effectiveDrawCount,
+      eligibleParticipants.length,
+      participants.length,
+      animationMode,
+      stopMode,
+      isStopping,
+      nextDrawNumber,
+      revealedRecords,
+    ]
+  );
+
+  const handleRemoteCommand = useCallback(
+    (command: RemoteCommandType) => {
+      if (command === 'START_DRAW') {
+        if (phase === 'IDLE' && eligibleParticipants.length > 0 && effectiveDrawCount > 0) {
+          soundEngine.unlock();
+          startDraw();
+        }
+      } else if (command === 'STOP_DRAW') {
+        if (phase === 'DRAWING' && stopMode === 'manual' && !isStopping) {
+          soundEngine.unlock();
+          requestManualStop();
+        }
+      } else if (command === 'NEXT_ROUND') {
+        if (phase === 'REVEALED') {
+          handleResetToIdle();
+        }
+      } else if (command === 'REDRAW_FORFEIT') {
+        if (phase === 'REVEALED') {
+          handleForfeitAndRedraw();
+        }
+      }
+    },
+    [
+      phase,
+      eligibleParticipants.length,
+      effectiveDrawCount,
+      stopMode,
+      isStopping,
+      startDraw,
+      requestManualStop,
+      handleResetToIdle,
+      handleForfeitAndRedraw,
+    ]
+  );
+
+  const {
+    isConnected: isRemoteConnected,
+    controllerCount: remoteControllerCount,
+    connectionError: remoteConnectionError,
+  } = useRemoteHost({
+    roomId: remoteRoomCode,
+    stageState: remoteStageState,
+    onCommand: handleRemoteCommand,
+  });
+
+  const handleRegenerateRemoteCode = useCallback(() => {
+    const nextCode = generateRoomCode();
+    saveHostRoomCode(nextCode);
+    setRemoteRoomCode(nextCode);
+  }, []);
 
   // Keyboard & presenter pointer shortcuts: Spacebar, PageDown, ArrowRight, Enter
   useEffect(() => {
@@ -881,15 +1158,15 @@ export const DrawStage: React.FC<DrawStageProps> = ({
             <button
               type="button"
               disabled={phase === 'DRAWING'}
-              onClick={() => onChangeAnimationMode('cards')}
+              onClick={() => onChangeAnimationMode('wheel')}
               className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-medium whitespace-nowrap shrink-0 transition-colors ${
-                animationMode === 'cards'
+                animationMode === 'wheel'
                   ? 'bg-white text-amber-600 shadow-xs dark:bg-slate-800 dark:text-amber-300 dark:shadow-none'
                   : 'text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200'
               }`}
             >
-              <CreditCard className="h-3.5 w-3.5" />
-              เปิดการ์ดทอง
+              <Disc3 className="h-3.5 w-3.5" />
+              วงล้อหมุน
             </button>
           </div>
         </div>
@@ -956,6 +1233,22 @@ export const DrawStage: React.FC<DrawStageProps> = ({
               )}
             </button>
           )}
+
+          <button
+            type="button"
+            onClick={() => setIsRemoteModalOpen(true)}
+            title="เชื่อมต่อรีโมทควบคุมการสุ่มจากเครื่องอื่น"
+            className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2.5 text-xs font-medium text-slate-700 whitespace-nowrap shrink-0 transition-colors hover:border-amber-400 hover:text-amber-600 dark:border-slate-800 dark:bg-[#0B0F17] dark:text-slate-200 dark:hover:border-amber-400/70 dark:hover:text-amber-300"
+          >
+            <Smartphone className="h-3.5 w-3.5 text-amber-500 dark:text-amber-400" />
+            <span>รีโมท</span>
+            {remoteControllerCount > 0 && (
+              <span className="inline-flex items-center gap-1 rounded bg-emerald-500/15 px-1.5 py-0.5 font-mono text-[10px] font-bold text-emerald-600 tabular-nums dark:text-emerald-400">
+                <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+                {remoteControllerCount}
+              </span>
+            )}
+          </button>
 
           <button
             type="button"
@@ -1163,45 +1456,67 @@ export const DrawStage: React.FC<DrawStageProps> = ({
             </div>
           ) : phase === 'IDLE' ? (
             /* Case 3: Ready to Draw */
-            <div className="flex w-full max-w-3xl flex-col items-center text-center">
-              <p
-                className={`text-xs font-medium tracking-wider tabular-nums ${
-                  isBackgroundMode
-                    ? 'text-slate-700 dark:text-slate-200'
-                    : 'text-slate-500 dark:text-slate-400'
-                }`}
-              >
-                พร้อมจับฉลากรอบที่ {nextDrawNumber} · สุ่ม {effectiveDrawCount} รางวัล
-              </p>
-              <h2
-                className={`mt-3 font-display text-4xl font-bold tracking-tight text-slate-900 text-balance sm:text-5xl lg:text-6xl dark:text-white ${
-                  isBackgroundMode ? 'drop-shadow-xs' : ''
-                }`}
-              >
-                {activePrize ? activePrize.name : 'ใครจะเป็นผู้โชคดี?'}
-              </h2>
-              {activePrize?.description && (
-                <p
-                  className={`mt-3 text-base ${
-                    isBackgroundMode
-                      ? 'text-slate-700 dark:text-slate-200'
-                      : 'text-slate-500 dark:text-slate-400'
+            (() => {
+              const titleText = activePrize ? activePrize.name : 'ใครจะเป็นผู้โชคดี?';
+              const titleLen = titleText.length;
+              const titleSizeClass =
+                titleLen > 38
+                  ? isFullscreen
+                    ? 'text-2xl sm:text-4xl lg:text-5xl'
+                    : 'text-xl sm:text-3xl lg:text-4xl'
+                  : titleLen > 24
+                    ? isFullscreen
+                      ? 'text-3xl sm:text-5xl lg:text-6xl'
+                      : 'text-2xl sm:text-4xl lg:text-5xl'
+                    : isFullscreen
+                      ? 'text-4xl sm:text-6xl lg:text-7xl'
+                      : 'text-4xl sm:text-5xl lg:text-6xl';
+
+              return (
+                <div
+                  className={`flex w-full flex-col items-center text-center ${
+                    isFullscreen ? 'max-w-[92vw]' : 'max-w-6xl'
                   }`}
                 >
-                  {activePrize.description}
-                </p>
-              )}
+                  <p
+                    className={`text-xs font-medium tracking-wider tabular-nums ${
+                      isBackgroundMode
+                        ? 'text-slate-700 dark:text-slate-200'
+                        : 'text-slate-500 dark:text-slate-400'
+                    }`}
+                  >
+                    พร้อมจับฉลากรอบที่ {nextDrawNumber} · สุ่ม {effectiveDrawCount} รางวัล
+                  </p>
+                  <h2
+                    title={titleText}
+                    className={`mt-2.5 max-w-full font-display font-bold tracking-tight text-slate-900 sm:truncate sm:whitespace-nowrap dark:text-white ${titleSizeClass} ${
+                      isBackgroundMode ? 'drop-shadow-xs' : ''
+                    }`}
+                  >
+                    {titleText}
+                  </h2>
+                  {activePrize?.description && (
+                    <p
+                      className={`mt-2.5 max-w-3xl text-base ${
+                        isBackgroundMode
+                          ? 'text-slate-700 dark:text-slate-200'
+                          : 'text-slate-500 dark:text-slate-400'
+                      }`}
+                    >
+                      {activePrize.description}
+                    </p>
+                  )}
 
-              {/* Ready Preview Strip */}
-              <div
-                className={`mt-8 w-full max-w-2xl rounded-2xl border px-6 py-6 ${
-                  isBackgroundMode
-                    ? 'border-slate-200/80 bg-white/85 shadow-lg backdrop-blur-md dark:border-slate-700/70 dark:bg-[#0B0F17]/82'
-                    : 'border-slate-200 bg-slate-50/90 dark:border-slate-800 dark:bg-[#0B0F17]/90'
-                }`}
-              >
+                  {/* Ready Preview Strip */}
+                  <div
+                    className={`mt-4 w-full max-w-2xl rounded-2xl border px-5 py-4 ${
+                      isBackgroundMode
+                        ? 'border-slate-200/80 bg-white/85 shadow-lg backdrop-blur-md dark:border-slate-700/70 dark:bg-[#0B0F17]/82'
+                        : 'border-slate-200 bg-slate-50/90 dark:border-slate-800 dark:bg-[#0B0F17]/90'
+                    }`}
+                  >
                 {/* Stop Mode & Duration Settings */}
-                <div className="flex flex-wrap items-center justify-center gap-4 border-b border-slate-200 pb-5 dark:border-slate-800/80">
+                <div className="flex flex-wrap items-center justify-center gap-4 border-b border-slate-200 pb-4 dark:border-slate-800/80">
                   <div className="flex items-center gap-2">
                     <span className="text-xs text-slate-500 whitespace-nowrap dark:text-slate-400">วิธีหยุดสุ่ม</span>
                     <div className="inline-flex rounded-lg border border-slate-200 bg-slate-200/70 p-0.5 dark:border-slate-800 dark:bg-[#131924]">
@@ -1279,7 +1594,37 @@ export const DrawStage: React.FC<DrawStageProps> = ({
                   )}
                 </div>
 
-                <div className="mt-5">
+                {animationMode === 'wheel' && (
+                  <div className="flex flex-wrap items-center justify-center gap-2.5 border-b border-slate-200 py-3 dark:border-slate-800/80">
+                    <span className="text-xs text-slate-500 whitespace-nowrap dark:text-slate-400">
+                      ขนาดช่องวงล้อ
+                    </span>
+                    <div className="inline-flex rounded-lg border border-slate-200 bg-slate-200/70 p-0.5 dark:border-slate-800 dark:bg-[#131924]">
+                      {(
+                        [
+                          { id: 'large', label: 'ใหญ่ (10 ช่อง)' },
+                          { id: 'medium', label: 'กลาง (16 ช่อง)' },
+                          { id: 'small', label: 'เล็ก (24 ช่อง)' },
+                        ] as const
+                      ).map((opt) => (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => onChangeWheelSliceSize(opt.id)}
+                          className={`rounded-md px-3 py-1 text-xs font-medium whitespace-nowrap shrink-0 transition-colors ${
+                            wheelSliceSize === opt.id
+                              ? 'bg-amber-500 text-slate-950'
+                              : 'text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                <div className="mt-4">
                   <button
                     type="button"
                     disabled={effectiveDrawCount === 0}
@@ -1298,6 +1643,8 @@ export const DrawStage: React.FC<DrawStageProps> = ({
                 </div>
               </div>
             </div>
+              );
+            })()
           ) : phase === 'DRAWING' ? (
             /* Case 4: Active Exciting Animation */
             <>
@@ -1544,139 +1891,303 @@ export const DrawStage: React.FC<DrawStageProps> = ({
                   );
                 })()}
 
-              {animationMode === 'cards' && (
-                <div
-                  className={
-                    cardDisplayNames.length > 5
-                      ? `mx-auto grid w-full grid-cols-2 sm:grid-cols-5 ${
-                          isFullscreen ? 'max-w-[95vw] 2xl:max-w-[1720px] gap-4' : 'max-w-6xl gap-3'
-                        }`
-                      : `mx-auto flex w-full flex-wrap items-center justify-center ${
-                          isFullscreen ? 'max-w-[92vw] xl:max-w-[1200px] gap-6' : 'max-w-[980px] gap-5'
-                        }`
-                  }
-                >
-                  {cardDisplayNames.map((person, idx) => {
-                    const flipped = cardFlipped[idx];
-                    const singleCard = cardDisplayNames.length === 1;
-                    const compactMany = cardDisplayNames.length > 5;
-                    return (
+              {animationMode === 'wheel' &&
+                (() => {
+                  const sliceCount = Math.max(1, wheelSlices.length);
+                  const sliceAngle = 360 / sliceCount;
+                  const pointerPerson = wheelSlices[wheelPointerSliceIdx];
+                  const multiWinners = activeWinners.length > 1;
+                  const lockedIdSet = new Set(wheelLockedWinners.map((w) => w.id));
+
+                  return (
+                    <div
+                      className={`mx-auto flex w-full items-center justify-center ${
+                        multiWinners
+                          ? isFullscreen
+                            ? 'max-w-[96vw] flex-col gap-8 md:flex-row md:gap-20 lg:gap-28'
+                            : 'max-w-full flex-col gap-6 md:flex-row md:gap-16 lg:gap-20'
+                          : 'max-w-4xl flex-col gap-2'
+                      }`}
+                    >
+                      {/* Spinning Prize Wheel Column (fixed width so distance never shifts) */}
                       <div
-                        key={idx}
-                        className={`perspective-1000 ${
-                          singleCard
+                        className={`flex shrink-0 flex-col items-center ${
+                          multiWinners
                             ? isFullscreen
-                              ? 'h-72 w-full max-w-xl'
-                              : 'h-60 w-full max-w-md'
-                            : compactMany
-                              ? isFullscreen
-                                ? 'h-44 xl:h-52 w-full'
-                                : 'h-36 w-full'
-                              : isFullscreen
-                                ? 'h-56 w-full sm:w-[calc(50%-0.75rem)] lg:w-[calc(33.333%-1.1rem)]'
-                                : 'h-48 w-full sm:w-[calc(50%-0.65rem)] lg:w-[calc(33.333%-0.9rem)]'
+                              ? 'w-[360px] lg:w-[440px] xl:w-[480px]'
+                              : 'w-[276px]'
+                            : isFullscreen
+                              ? 'w-[400px] lg:w-[480px] xl:w-[520px]'
+                              : 'w-[288px] sm:w-[308px]'
                         }`}
                       >
+                        {/* Live Pointer Readout Pill */}
                         <div
-                          className={`preserve-3d relative h-full w-full transition-transform duration-500 ${
-                            flipped ? 'rotate-y-180' : ''
+                          className={`mb-2 flex w-full items-center justify-center gap-2 rounded-full border px-3.5 py-1 text-xs font-semibold shadow-xs ${
+                            wheelFinalWinnerSliceIdx !== null
+                              ? 'border-amber-500 bg-amber-500 text-slate-950'
+                              : isBackgroundMode
+                                ? 'border-slate-300/80 bg-white/90 text-slate-900 backdrop-blur-sm dark:border-slate-700 dark:bg-[#0B0F17]/90 dark:text-white'
+                                : 'border-slate-200 bg-slate-50 text-slate-800 dark:border-slate-700 dark:bg-[#0B0F17] dark:text-slate-100'
                           }`}
                         >
-                          {/* Front Shuffling Face */}
-                          <div
-                            className={`backface-hidden absolute inset-0 flex flex-col items-center justify-center rounded-2xl border border-amber-400/60 bg-slate-50 text-center dark:border-amber-500/40 dark:bg-[#0B0F17] ${
-                              compactMany ? 'p-3' : 'p-6'
-                            }`}
-                          >
-                            <span className="font-mono text-xs text-amber-600 tabular-nums dark:text-amber-400">
-                              กำลังสับ #{idx + 1}
-                            </span>
-                            <div
-                              className={`mt-2 max-w-full truncate font-display font-bold text-slate-900 dark:text-slate-100 ${
-                                singleCard
-                                  ? isFullscreen
-                                    ? 'text-4xl'
-                                    : 'text-3xl'
-                                  : compactMany
-                                    ? isFullscreen
-                                      ? 'text-xl xl:text-2xl'
-                                      : 'text-base'
-                                    : isFullscreen
-                                      ? 'text-2xl'
-                                      : 'text-xl'
+                          <span className="truncate font-display text-sm font-bold">
+                            {pointerPerson?.name ?? 'กำลังหมุนวงล้อ...'}
+                          </span>
+                          {pointerPerson?.detail && (
+                            <span
+                              className={`hidden max-w-[110px] shrink-0 truncate text-xs sm:inline ${
+                                wheelFinalWinnerSliceIdx !== null
+                                  ? 'text-slate-900/80'
+                                  : 'text-slate-500 dark:text-slate-400'
                               }`}
                             >
-                              {person?.name}
-                            </div>
+                              {pointerPerson.detail}
+                            </span>
+                          )}
+                        </div>
+
+                        {/* Wheel Wrapper + Top 12 o'clock Clapper Pointer */}
+                        <div
+                          className={`relative flex items-center justify-center ${
+                            multiWinners
+                              ? isFullscreen
+                                ? 'h-[360px] w-[360px] lg:h-[440px] lg:w-[440px] xl:h-[480px] xl:w-[480px]'
+                                : 'h-[276px] w-[276px]'
+                              : isFullscreen
+                                ? 'h-[400px] w-[400px] lg:h-[480px] lg:w-[480px] xl:h-[520px] xl:w-[520px]'
+                                : 'h-[288px] w-[288px] sm:h-[308px] sm:w-[308px]'
+                          }`}
+                        >
+                          {/* Top Golden Clapper Pointer */}
+                          <div
+                            className={`pointer-events-none absolute -top-2.5 left-1/2 z-30 -translate-x-1/2 origin-top transition-transform duration-75 ${
+                              wheelPointerKick ? '-rotate-[20deg]' : 'rotate-0'
+                            }`}
+                            aria-hidden="true"
+                          >
+                            <svg
+                              width="38"
+                              height="44"
+                              viewBox="0 0 38 44"
+                              className="drop-shadow-[0_4px_10px_rgba(0,0,0,0.45)]"
+                            >
+                              <path
+                                d="M19 42 L4 10 C2.5 6 5 2 9 2 L29 2 C33 2 35.5 6 34 10 Z"
+                                fill="#F59E0B"
+                                stroke="#FFFFFF"
+                                strokeWidth="2.5"
+                              />
+                              <circle cx="19" cy="11" r="4" fill="#0B0F17" />
+                            </svg>
                           </div>
 
-                          {/* Back Revealed Face */}
-                          <div
-                            className={`backface-hidden rotate-y-180 absolute inset-0 flex flex-col items-center justify-center rounded-2xl border-2 border-amber-500 bg-gradient-to-b from-amber-50 to-white text-center shadow-xl shadow-amber-500/20 dark:border-amber-400 dark:from-amber-500/20 dark:to-[#0B0F17] ${
-                              compactMany ? (isFullscreen ? 'p-4' : 'p-3') : 'p-6'
-                            }`}
+                          {/* SVG Wheel (rotating rotor group + upright static center hub) */}
+                          <svg
+                            viewBox="0 0 400 400"
+                            className="h-full w-full drop-shadow-[0_14px_34px_rgba(0,0,0,0.35)]"
                           >
-                            <span
-                              className={`font-mono font-semibold text-amber-700 dark:text-amber-300 ${
-                                isFullscreen ? 'text-sm' : 'text-xs'
-                              }`}
+                            {/* Outer Dark Metallic Rim */}
+                            <circle
+                              cx="200"
+                              cy="200"
+                              r="196"
+                              fill="#0F172A"
+                              stroke="#F59E0B"
+                              strokeWidth="4"
+                            />
+
+                            {/* Rotating Wedges & Pegs */}
+                            <g transform={`rotate(${wheelAngle}, 200, 200)`}>
+                              {wheelSlices.map((person, idx) => {
+                                const startDeg = idx * sliceAngle - sliceAngle / 2;
+                                const endDeg = idx * sliceAngle + sliceAngle / 2;
+                                const isHighlighted =
+                                  wheelFinalWinnerSliceIdx === idx ||
+                                  (wheelFinalWinnerSliceIdx !== null && lockedIdSet.has(person.id));
+                                const baseColor = WHEEL_SLICE_COLORS[idx % WHEEL_SLICE_COLORS.length];
+                                const fillColor = isHighlighted ? '#FBBF24' : baseColor;
+                                const textColor = isHighlighted ? '#0B0F17' : '#F8FAFC';
+                                const maxChars = sliceCount <= 12 ? 17 : sliceCount <= 18 ? 14 : 11;
+                                const labelX = sliceCount <= 12 ? 304 : sliceCount <= 18 ? 312 : 318;
+                                const labelFontSize =
+                                  sliceCount <= 12 ? '13.2' : sliceCount <= 18 ? '11.2' : '9.6';
+                                const shortName =
+                                  person.name.length > maxChars
+                                    ? `${person.name.slice(0, maxChars - 1)}…`
+                                    : person.name;
+
+                                return (
+                                  <g key={`${person.id}-${idx}`}>
+                                    <path
+                                      d={describeWheelSlice(200, 200, 178, startDeg, endDeg)}
+                                      fill={fillColor}
+                                      stroke={isHighlighted ? '#FFFFFF' : 'rgba(255,255,255,0.22)'}
+                                      strokeWidth={isHighlighted ? '2.5' : '1.2'}
+                                    />
+                                    <g transform={`rotate(${idx * sliceAngle - 90}, 200, 200)`}>
+                                      <text
+                                        x={labelX}
+                                        y="200"
+                                        fill={textColor}
+                                        fontSize={labelFontSize}
+                                        fontWeight="700"
+                                        textAnchor="middle"
+                                        dominantBaseline="central"
+                                        style={{ fontFamily: 'Anuphan, IBM Plex Sans Thai, sans-serif' }}
+                                      >
+                                        {shortName}
+                                      </text>
+                                    </g>
+                                  </g>
+                                );
+                              })}
+
+                              {/* Golden Rim Pegs at Slice Boundaries */}
+                              {wheelSlices.map((_, idx) => {
+                                const pegPos = polarToCartesian(
+                                  200,
+                                  200,
+                                  186,
+                                  idx * sliceAngle - sliceAngle / 2
+                                );
+                                return (
+                                  <circle
+                                    key={`peg-${idx}`}
+                                    cx={pegPos.x}
+                                    cy={pegPos.y}
+                                    r="3.8"
+                                    fill={idx % 2 === 0 ? '#FDE68A' : '#F59E0B'}
+                                    stroke="#0B0F17"
+                                    strokeWidth="1"
+                                  />
+                                );
+                              })}
+                            </g>
+
+                            {/* Static Upright Center Hub */}
+                            <circle
+                              cx="200"
+                              cy="200"
+                              r="36"
+                              fill="#0B0F17"
+                              stroke="#F59E0B"
+                              strokeWidth="4"
+                            />
+                            <circle cx="200" cy="200" r="26" fill="#F59E0B" />
+                            <text
+                              x="200"
+                              y="200"
+                              fill="#0B0F17"
+                              fontSize="13"
+                              fontWeight="800"
+                              textAnchor="middle"
+                              dominantBaseline="central"
+                              style={{ fontFamily: 'JetBrains Mono, monospace' }}
                             >
-                              ผู้โชคดี #{idx + 1}
-                            </span>
-                            <div
-                              className={`mt-1.5 max-w-full truncate font-display font-bold text-slate-900 dark:text-white ${
-                                singleCard
-                                  ? isFullscreen
-                                    ? 'text-4xl sm:text-5xl'
-                                    : 'text-3xl sm:text-4xl'
-                                  : compactMany
-                                    ? isFullscreen
-                                      ? 'text-xl xl:text-3xl'
-                                      : 'text-base sm:text-lg'
-                                    : isFullscreen
-                                      ? 'text-2xl sm:text-3xl'
-                                      : 'text-xl sm:text-2xl'
-                              }`}
-                            >
-                              {person?.name}
-                            </div>
-                            {person?.detail && (
-                              <span
-                                className={`mt-1 max-w-full text-amber-700/90 dark:text-amber-200/90 ${
-                                  isFullscreen
-                                    ? compactMany
-                                      ? 'line-clamp-1 text-sm xl:text-base'
-                                      : 'line-clamp-1 text-base'
-                                    : compactMany
-                                      ? 'truncate text-xs'
-                                      : 'truncate text-sm'
-                                }`}
-                              >
-                                {person.detail}
-                              </span>
-                            )}
-                            {person?.detail2 && (
-                              <span
-                                className={`mt-0.5 max-w-full text-slate-500 dark:text-slate-400 ${
-                                  isFullscreen
-                                    ? compactMany
-                                      ? 'line-clamp-1 text-xs xl:text-sm'
-                                      : 'line-clamp-1 text-sm'
-                                    : compactMany
-                                      ? 'truncate text-[11px]'
-                                      : 'truncate text-xs'
-                                }`}
-                              >
-                                {person.detail2}
-                              </span>
-                            )}
-                          </div>
+                              #{nextDrawNumber}
+                            </text>
+                          </svg>
                         </div>
                       </div>
-                    );
-                  })}
-                </div>
-              )}
+
+                      {/* Multi-Winner Live Locked Slots beside Wheel (fixed width) */}
+                      {multiWinners && (
+                        <div
+                          className={`w-full shrink-0 min-w-0 ${
+                            activeWinners.length > 5
+                              ? isFullscreen
+                                ? 'md:w-[580px] xl:w-[660px]'
+                                : 'md:w-[490px] lg:w-[530px]'
+                              : isFullscreen
+                                ? 'md:w-[420px] xl:w-[460px]'
+                                : 'md:w-[360px] lg:w-[400px]'
+                          }`}
+                        >
+                          <div className="mb-2 flex items-center justify-between text-xs font-semibold text-slate-600 dark:text-slate-300">
+                            <span>ผู้โชคดีที่ล็อกผลแล้ว</span>
+                            <span className="font-mono text-amber-600 tabular-nums dark:text-amber-400">
+                              {wheelLockedWinners.length} / {activeWinners.length} คน
+                            </span>
+                          </div>
+                          <div
+                            className={`grid gap-2 ${
+                              activeWinners.length > 5 ? 'grid-cols-2' : 'grid-cols-1'
+                            }`}
+                          >
+                            {activeWinners.map((_, idx) => {
+                              const lockedWinner = wheelLockedWinners[idx];
+                              const compactList = activeWinners.length > 5;
+                              return (
+                                <div
+                                  key={idx}
+                                  className={`flex items-center justify-between gap-2.5 rounded-xl border transition-all duration-200 ${
+                                    compactList
+                                      ? isFullscreen
+                                        ? 'px-3.5 py-2.5'
+                                        : 'px-2.5 py-1.5'
+                                      : isFullscreen
+                                        ? 'px-4 py-3.5'
+                                        : 'px-3.5 py-2.5'
+                                  } ${
+                                    lockedWinner
+                                      ? 'border-amber-500 bg-amber-50 shadow-sm shadow-amber-500/15 dark:border-amber-400 dark:bg-amber-500/15'
+                                      : isBackgroundMode
+                                        ? 'border-slate-300/70 bg-white/75 backdrop-blur-xs dark:border-slate-700/80 dark:bg-[#0B0F17]/75'
+                                        : 'border-slate-200 bg-slate-50/90 dark:border-slate-800 dark:bg-[#0B0F17]'
+                                  }`}
+                                >
+                                  <span
+                                    className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-md font-mono text-xs font-bold tabular-nums ${
+                                      lockedWinner
+                                        ? 'bg-amber-500 text-slate-950'
+                                        : 'bg-slate-200 text-slate-500 dark:bg-slate-800 dark:text-slate-400'
+                                    }`}
+                                  >
+                                    {idx + 1}
+                                  </span>
+                                  <div className="min-w-0 flex-1 text-left">
+                                    {lockedWinner ? (
+                                      <>
+                                        <div
+                                          className={`truncate font-display font-bold text-slate-900 dark:text-white ${
+                                            compactList
+                                              ? isFullscreen
+                                                ? 'text-base'
+                                                : 'text-xs'
+                                              : isFullscreen
+                                                ? 'text-lg'
+                                                : 'text-sm'
+                                          }`}
+                                        >
+                                          {lockedWinner.name}
+                                        </div>
+                                        {lockedWinner.detail && (
+                                          <div className="truncate text-[11px] text-amber-700 dark:text-amber-300">
+                                            {lockedWinner.detail}
+                                          </div>
+                                        )}
+                                        {lockedWinner.detail2 && !compactList && (
+                                          <div className="truncate text-[10px] text-slate-500 dark:text-slate-400">
+                                            {lockedWinner.detail2}
+                                          </div>
+                                        )}
+                                      </>
+                                    ) : (
+                                      <div className="truncate text-xs text-slate-400 dark:text-slate-500">
+                                        กำลังหมุนรอลุ้น...
+                                      </div>
+                                    )}
+                                  </div>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })()}
 
                 </div>
               </div>
@@ -1959,6 +2470,20 @@ export const DrawStage: React.FC<DrawStageProps> = ({
           onDeleteBanner={onDeleteBanner}
         />
       </div>
+
+      <RemotePairingModal
+        isOpen={isRemoteModalOpen}
+        roomCode={remoteRoomCode}
+        isConnected={isRemoteConnected}
+        controllerCount={remoteControllerCount}
+        connectionError={remoteConnectionError}
+        onClose={() => setIsRemoteModalOpen(false)}
+        onRegenerateCode={handleRegenerateRemoteCode}
+        onSwitchToRemoteMode={() => {
+          setIsRemoteModalOpen(false);
+          onSwitchToRemoteMode(remoteRoomCode);
+        }}
+      />
     </div>
   );
 };

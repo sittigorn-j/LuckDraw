@@ -29,7 +29,9 @@ export interface WinnerRecord {
   status: 'confirmed' | 'forfeited';
 }
 
-export type DrawAnimationMode = 'slot' | 'spotlight' | 'cards';
+export type DrawAnimationMode = 'slot' | 'spotlight' | 'wheel';
+
+export type WheelSliceSize = 'large' | 'medium' | 'small';
 
 export type StopMode = 'auto' | 'manual';
 
@@ -60,9 +62,44 @@ export interface RaffleSettings {
   excludeWinners: boolean;
   soundEnabled: boolean;
   animationMode: DrawAnimationMode;
+  wheelSliceSize?: WheelSliceSize;
   drawCount: number;
   drawDurationSec: number;
   stopMode: StopMode;
   activeBannerId: string | null;
   theme?: ThemeMode;
+}
+
+export type StagePhase = 'IDLE' | 'DRAWING' | 'REVEALED';
+
+export type RemoteCommandType =
+  | 'START_DRAW'
+  | 'STOP_DRAW'
+  | 'NEXT_ROUND'
+  | 'REDRAW_FORFEIT';
+
+export interface RemoteWinnerSummary {
+  id: string;
+  drawNumber: number;
+  participantName: string;
+  participantDetail?: string;
+  participantDetail2?: string;
+  prizeName: string;
+  status: 'confirmed' | 'forfeited';
+}
+
+export interface RemoteStageState {
+  phase: StagePhase;
+  prizeName: string;
+  remainingPrizeQty: number | null;
+  drawCount: number;
+  effectiveDrawCount: number;
+  eligibleCount: number;
+  totalCount: number;
+  animationMode: DrawAnimationMode;
+  stopMode: StopMode;
+  isStopping: boolean;
+  nextDrawNumber: number;
+  winners: RemoteWinnerSummary[];
+  updatedAt: number;
 }

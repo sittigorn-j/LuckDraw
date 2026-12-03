@@ -13,6 +13,7 @@ import type {
   Prize,
   StopMode,
   ThemeMode,
+  WheelSliceSize,
   WinnerRecord,
 } from './types/raffle';
 import { DEFAULT_PRIZES, createSampleParticipants } from './data/sampleData';
@@ -21,6 +22,8 @@ import { ParticipantsView } from './components/ParticipantsView';
 import { PrizesView } from './components/PrizesView';
 import { WinnersView } from './components/WinnersView';
 import { ImportModal } from './components/ImportModal';
+import { RemoteControllerView } from './components/RemoteControllerView';
+import { loadOrCreateHostRoomCode, normalizeRoomCode } from './hooks/useRemoteControl';
 
 const STORAGE_KEYS = {
   participants: 'luckydraw_participants_v1',
@@ -41,6 +44,13 @@ function loadStored<T>(key: string, fallback: T): T {
 }
 
 export default function App() {
+  const [remoteRoomParam, setRemoteRoomParam] = useState<string | null>(() => {
+    if (typeof window === 'undefined') return null;
+    const params = new URLSearchParams(window.location.search);
+    if (!params.has('remote')) return null;
+    const raw = params.get('remote') || '';
+    return normalizeRoomCode(raw);
+  });
   const [activeTab, setActiveTab] = useState<AppTab>('stage');
   const [isImportOpen, setIsImportOpen] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
@@ -62,6 +72,7 @@ export default function App() {
     selectedPrizeId: string | null;
     drawCount: number;
     animationMode: DrawAnimationMode;
+    wheelSliceSize?: WheelSliceSize;
     excludeWinners: boolean;
     soundEnabled: boolean;
     drawDurationSec: number;
@@ -72,6 +83,7 @@ export default function App() {
     selectedPrizeId: DEFAULT_PRIZES[0]?.id ?? null,
     drawCount: 1,
     animationMode: 'slot',
+    wheelSliceSize: 'medium',
     excludeWinners: true,
     soundEnabled: true,
     drawDurationSec: 3.5,
@@ -84,9 +96,17 @@ export default function App() {
     initialSettings.selectedPrizeId
   );
   const [drawCount, setDrawCount] = useState<number>(initialSettings.drawCount);
-  const [animationMode, setAnimationMode] = useState<DrawAnimationMode>(
-    initialSettings.animationMode
-  );
+  const [animationMode, setAnimationMode] = useState<DrawAnimationMode>(() => {
+    const raw = initialSettings.animationMode as string;
+    if (raw === 'spotlight') return 'spotlight';
+    if (raw === 'wheel' || raw === 'cards') return 'wheel';
+    return 'slot';
+  });
+  const [wheelSliceSize, setWheelSliceSize] = useState<WheelSliceSize>(() => {
+    const raw = initialSettings.wheelSliceSize;
+    if (raw === 'large' || raw === 'small' || raw === 'medium') return raw;
+    return 'medium';
+  });
   const [excludeWinners, setExcludeWinners] = useState<boolean>(
     initialSettings.excludeWinners
   );
@@ -150,6 +170,7 @@ export default function App() {
           selectedPrizeId,
           drawCount,
           animationMode,
+          wheelSliceSize,
           excludeWinners,
           soundEnabled,
           drawDurationSec,
@@ -165,6 +186,7 @@ export default function App() {
     selectedPrizeId,
     drawCount,
     animationMode,
+    wheelSliceSize,
     excludeWinners,
     soundEnabled,
     drawDurationSec,
@@ -428,12 +450,43 @@ export default function App() {
     [activeBannerId]
   );
 
+  const handleExitRemote = useCallback(() => {
+    setRemoteRoomParam(null);
+    if (typeof window !== 'undefined') {
+      const url = new URL(window.location.href);
+      url.searchParams.delete('remote');
+      window.history.replaceState({}, '', url.toString());
+    }
+  }, []);
+
+  const handleEnterRemoteMode = useCallback((prefillCode?: string) => {
+    const code = normalizeRoomCode(prefillCode ?? loadOrCreateHostRoomCode());
+    setRemoteRoomParam(code);
+    if (typeof window !== 'undefined') {
+      const url = new URL(window.location.href);
+      if (code) url.searchParams.set('remote', code);
+      else url.searchParams.set('remote', '');
+      window.history.replaceState({}, '', url.toString());
+    }
+  }, []);
+
   const navItems: Array<{ id: AppTab; label: string }> = [
     { id: 'stage', label: 'เวทีจับฉลาก' },
     { id: 'participants', label: `รายชื่อ (${participants.length})` },
     { id: 'prizes', label: `ของรางวัล (${prizes.length})` },
     { id: 'winners', label: `ผลผู้โชคดี (${winners.length})` },
   ];
+
+  if (remoteRoomParam !== null) {
+    return (
+      <RemoteControllerView
+        initialRoomCode={remoteRoomParam}
+        themeMode={themeMode}
+        onChangeThemeMode={setThemeMode}
+        onExitRemote={handleExitRemote}
+      />
+    );
+  }
 
   return (
     <div className="min-h-screen bg-[#F5F7FA] text-slate-900 transition-colors duration-150 dark:bg-[#0B0F17] dark:text-slate-100">
@@ -566,6 +619,8 @@ export default function App() {
               onChangeDrawCount={setDrawCount}
               animationMode={animationMode}
               onChangeAnimationMode={setAnimationMode}
+              wheelSliceSize={wheelSliceSize}
+              onChangeWheelSliceSize={setWheelSliceSize}
               drawDurationSec={drawDurationSec}
               onChangeDrawDurationSec={setDrawDurationSec}
               stopMode={stopMode}
@@ -589,6 +644,7 @@ export default function App() {
               onForfeitRecord={handleForfeitRecord}
               onOpenImport={() => setIsImportOpen(true)}
               onLoadSample={handleLoadSample}
+              onSwitchToRemoteMode={handleEnterRemoteMode}
             />
 
             {/* Recent Winners Strip below stage (hidden in Fullscreen) */}
