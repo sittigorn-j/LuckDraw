@@ -45,8 +45,21 @@ interface PendingHostCommand {
   actionId: string;
 }
 
+interface WaitingHostPoll {
+  res: express.Response;
+  timer: ReturnType<typeof setTimeout>;
+}
+
+interface WaitingControllerPoll {
+  clientId: string;
+  sinceVersion: number;
+  res: express.Response;
+  timer: ReturnType<typeof setTimeout>;
+}
+
 interface RoomRecord {
   id: string;
+  version: number;
   host: WebSocket | null;
   hostClientId: string | null;
   httpHostId: string | null;
@@ -54,6 +67,8 @@ interface RoomRecord {
   controllers: Set<WebSocket>;
   httpControllers: Map<string, number>;
   pendingHostCommands: PendingHostCommand[];
+  waitingHostPolls: Set<WaitingHostPoll>;
+  waitingControllerPolls: Set<WaitingControllerPoll>;
   state: RemoteStageState | null;
   processedActions: Set<string>;
   cleanupTimer: ReturnType<typeof setTimeout> | null;
@@ -66,8 +81,9 @@ interface ClientMeta {
   isAlive: boolean;
 }
 
-const HTTP_HOST_TTL_MS = 15_000;
-const HTTP_CONTROLLER_TTL_MS = 15_000;
+const HTTP_HOST_TTL_MS = 35_000;
+const HTTP_CONTROLLER_TTL_MS = 35_000;
+const LONG_POLL_TIMEOUT_MS = 18_000;
 
 function normalizeRoomId(raw: unknown): string | null {
   if (typeof raw !== 'string') return null;
@@ -106,6 +122,7 @@ async function startServer(): Promise<void> {
     if (!room) {
       room = {
         id: roomId,
+        version: 1,
         host: null,
         hostClientId: null,
         httpHostId: null,
@@ -113,6 +130,8 @@ async function startServer(): Promise<void> {
         controllers: new Set(),
         httpControllers: new Map(),
         pendingHostCommands: [],
+        waitingHostPolls: new Set(),
+        waitingControllerPolls: new Set(),
         state: null,
         processedActions: new Set(),
         cleanupTimer: null,
@@ -128,13 +147,24 @@ async function startServer(): Promise<void> {
 
   const pruneHttpClients = (room: RoomRecord, now = Date.now()): boolean => {
     let changed = false;
-    if (room.httpHostId && now - room.httpHostLastSeen > HTTP_HOST_TTL_MS) {
+    if (
+      room.httpHostId &&
+      room.waitingHostPolls.size === 0 &&
+      now - room.httpHostLastSeen > HTTP_HOST_TTL_MS
+    ) {
       room.httpHostId = null;
       room.httpHostLastSeen = 0;
       changed = true;
     }
     for (const [cid, lastSeen] of room.httpControllers.entries()) {
-      if (now - lastSeen > HTTP_CONTROLLER_TTL_MS) {
+      let hasActiveWaiter = false;
+      for (const waiter of room.waitingControllerPolls) {
+        if (waiter.clientId === cid) {
+          hasActiveWaiter = true;
+          break;
+        }
+      }
+      if (!hasActiveWaiter && now - lastSeen > HTTP_CONTROLLER_TTL_MS) {
         room.httpControllers.delete(cid);
         changed = true;
       }
@@ -145,7 +175,10 @@ async function startServer(): Promise<void> {
   const isHostOnline = (room: RoomRecord, now = Date.now()): boolean => {
     pruneHttpClients(room, now);
     const wsOpen = Boolean(room.host && room.host.readyState === WebSocket.OPEN);
-    const httpAlive = Boolean(room.httpHostId && now - room.httpHostLastSeen <= HTTP_HOST_TTL_MS);
+    const httpAlive = Boolean(
+      room.waitingHostPolls.size > 0 ||
+        (room.httpHostId && now - room.httpHostLastSeen <= HTTP_HOST_TTL_MS)
+    );
     return wsOpen || httpAlive;
   };
 
@@ -165,7 +198,53 @@ async function startServer(): Promise<void> {
     for (const cid of room.httpControllers.keys()) {
       uniqueIds.add(cid);
     }
+    for (const waiter of room.waitingControllerPolls) {
+      if (waiter.clientId) uniqueIds.add(waiter.clientId);
+    }
     return uniqueIds.size;
+  };
+
+  const flushWaitingControllerPolls = (room: RoomRecord): void => {
+    if (room.waitingControllerPolls.size === 0) return;
+    const hostOnline = isHostOnline(room);
+    const controllerCount = getControllerCount(room);
+    const waiters = Array.from(room.waitingControllerPolls);
+    for (const waiter of waiters) {
+      if (waiter.sinceVersion >= room.version) continue;
+      room.waitingControllerPolls.delete(waiter);
+      clearTimeout(waiter.timer);
+      if (!waiter.res.headersSent) {
+        waiter.res.json({
+          ok: true,
+          roomId: room.id,
+          hostOnline,
+          controllerCount,
+          state: room.state,
+          version: room.version,
+        });
+      }
+    }
+  };
+
+  const flushWaitingHostPolls = (room: RoomRecord): void => {
+    if (room.waitingHostPolls.size === 0 || room.pendingHostCommands.length === 0) return;
+    const commands = room.pendingHostCommands.splice(0, room.pendingHostCommands.length);
+    const controllerCount = getControllerCount(room);
+    const waiters = Array.from(room.waitingHostPolls);
+    room.waitingHostPolls.clear();
+    for (const waiter of waiters) {
+      clearTimeout(waiter.timer);
+      if (!waiter.res.headersSent) {
+        waiter.res.json({
+          ok: true,
+          roomId: room.id,
+          hostOnline: true,
+          controllerCount,
+          commands,
+          version: room.version,
+        });
+      }
+    }
   };
 
   const scheduleCleanupIfEmpty = (room: RoomRecord): void => {
@@ -174,7 +253,9 @@ async function startServer(): Promise<void> {
       room.host ||
       room.httpHostId ||
       room.controllers.size > 0 ||
-      room.httpControllers.size > 0
+      room.httpControllers.size > 0 ||
+      room.waitingHostPolls.size > 0 ||
+      room.waitingControllerPolls.size > 0
     ) {
       return;
     }
@@ -187,7 +268,9 @@ async function startServer(): Promise<void> {
         !latest.host &&
         !latest.httpHostId &&
         latest.controllers.size === 0 &&
-        latest.httpControllers.size === 0
+        latest.httpControllers.size === 0 &&
+        latest.waitingHostPolls.size === 0 &&
+        latest.waitingControllerPolls.size === 0
       ) {
         rooms.delete(room.id);
       }
@@ -195,6 +278,7 @@ async function startServer(): Promise<void> {
   };
 
   const broadcastPresence = (room: RoomRecord): void => {
+    room.version += 1;
     const payload = {
       type: 'presence',
       hostOnline: isHostOnline(room),
@@ -204,6 +288,7 @@ async function startServer(): Promise<void> {
     for (const ctrl of room.controllers) {
       sendJson(ctrl, payload);
     }
+    flushWaitingControllerPolls(room);
   };
 
   const detachFromRoom = (ws: WebSocket): void => {
@@ -299,7 +384,7 @@ async function startServer(): Promise<void> {
       if (oldest) room.processedActions.delete(oldest);
     }
 
-    // Deliver via WebSocket immediately when available AND enqueue for HTTP fallback
+    // Deliver via WebSocket immediately when available AND enqueue/wake HTTP long-poll
     // (host deduplicates by actionId so cross-transport delivery stays idempotent).
     sendJson(room.host, {
       type: 'command',
@@ -307,11 +392,17 @@ async function startServer(): Promise<void> {
       actionId,
     });
 
-    if (room.httpHostId || !room.host || room.host.readyState !== WebSocket.OPEN) {
+    if (
+      room.httpHostId ||
+      room.waitingHostPolls.size > 0 ||
+      !room.host ||
+      room.host.readyState !== WebSocket.OPEN
+    ) {
       room.pendingHostCommands.push({ command, actionId });
       if (room.pendingHostCommands.length > 25) {
         room.pendingHostCommands.shift();
       }
+      flushWaitingHostPolls(room);
     }
 
     return { accepted: true };
@@ -337,9 +428,11 @@ async function startServer(): Promise<void> {
     room.httpHostId = clientId;
     room.httpHostLastSeen = Date.now();
 
+    let stateChanged = false;
     const state = body.state as RemoteStageState | undefined;
     if (state && typeof state === 'object') {
       room.state = state;
+      stateChanged = true;
       for (const ctrl of room.controllers) {
         sendJson(ctrl, { type: 'state', state });
       }
@@ -347,6 +440,9 @@ async function startServer(): Promise<void> {
 
     if (!wasHostOnline) {
       broadcastPresence(room);
+    } else if (stateChanged) {
+      room.version += 1;
+      flushWaitingControllerPolls(room);
     }
 
     const commands = room.pendingHostCommands.splice(0, room.pendingHostCommands.length);
@@ -356,6 +452,66 @@ async function startServer(): Promise<void> {
       hostOnline: true,
       controllerCount: getControllerCount(room),
       commands,
+      version: room.version,
+    });
+  });
+
+  app.get('/api/remote/host-poll', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const roomId = normalizeRoomId(req.query.roomId);
+    const clientId = normalizeClientId(req.query.clientId) || 'http-host';
+    const wantWait = req.query.wait === '1';
+    if (!roomId) {
+      res.status(400).json({ ok: false, message: 'รหัสห้องไม่ถูกต้อง (ต้องมี 4-12 ตัวอักษร/ตัวเลข)' });
+      return;
+    }
+
+    const room = getOrCreateRoom(roomId);
+    const wasHostOnline = isHostOnline(room);
+    room.httpHostId = clientId;
+    room.httpHostLastSeen = Date.now();
+
+    if (!wasHostOnline) {
+      broadcastPresence(room);
+    }
+
+    if (room.pendingHostCommands.length > 0 || !wantWait) {
+      const commands = room.pendingHostCommands.splice(0, room.pendingHostCommands.length);
+      res.json({
+        ok: true,
+        roomId,
+        hostOnline: true,
+        controllerCount: getControllerCount(room),
+        commands,
+        version: room.version,
+      });
+      return;
+    }
+
+    const waiter: WaitingHostPoll = {
+      res,
+      timer: setTimeout(() => {
+        room.waitingHostPolls.delete(waiter);
+        room.httpHostLastSeen = Date.now();
+        if (!res.headersSent) {
+          res.json({
+            ok: true,
+            roomId,
+            hostOnline: true,
+            controllerCount: getControllerCount(room),
+            commands: [],
+            version: room.version,
+          });
+        }
+      }, LONG_POLL_TIMEOUT_MS),
+    };
+
+    room.waitingHostPolls.add(waiter);
+    req.on('close', () => {
+      if (room.waitingHostPolls.delete(waiter)) {
+        clearTimeout(waiter.timer);
+        room.httpHostLastSeen = Date.now();
+      }
     });
   });
 
@@ -372,6 +528,13 @@ async function startServer(): Promise<void> {
     if (room && (!clientId || room.httpHostId === clientId)) {
       room.httpHostId = null;
       room.httpHostLastSeen = 0;
+      for (const waiter of room.waitingHostPolls) {
+        clearTimeout(waiter.timer);
+        if (!waiter.res.headersSent) {
+          waiter.res.json({ ok: true, commands: [], version: room.version });
+        }
+      }
+      room.waitingHostPolls.clear();
       broadcastPresence(room);
       scheduleCleanupIfEmpty(room);
     }
@@ -381,31 +544,65 @@ async function startServer(): Promise<void> {
   app.get('/api/remote/controller-poll', (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
     const roomId = normalizeRoomId(req.query.roomId);
-    const clientId = normalizeClientId(req.query.clientId);
+    const clientId = normalizeClientId(req.query.clientId) || 'http-ctrl';
+    const sinceVersionRaw = Number(req.query.sinceVersion);
+    const sinceVersion = Number.isFinite(sinceVersionRaw) ? sinceVersionRaw : 0;
+    const wantWait = req.query.wait === '1' && sinceVersion > 0;
+
     if (!roomId) {
       res.status(400).json({ ok: false, message: 'รหัสห้องไม่ถูกต้อง (ต้องมี 4-12 ตัวอักษร/ตัวเลข)' });
       return;
     }
 
     const room = getOrCreateRoom(roomId);
-    const hadClient = clientId ? room.httpControllers.has(clientId) : false;
-    if (clientId) {
-      room.httpControllers.set(clientId, Date.now());
+    const hadClient = room.httpControllers.has(clientId);
+    room.httpControllers.set(clientId, Date.now());
+
+    if (!hadClient) {
+      broadcastPresence(room);
     }
 
     const hostOnline = isHostOnline(room);
     const controllerCount = getControllerCount(room);
 
-    if (clientId && !hadClient) {
-      broadcastPresence(room);
+    if (!wantWait || sinceVersion < room.version) {
+      res.json({
+        ok: true,
+        roomId,
+        hostOnline,
+        controllerCount,
+        state: room.state,
+        version: room.version,
+      });
+      return;
     }
 
-    res.json({
-      ok: true,
-      roomId,
-      hostOnline,
-      controllerCount,
-      state: room.state,
+    const waiter: WaitingControllerPoll = {
+      clientId,
+      sinceVersion,
+      res,
+      timer: setTimeout(() => {
+        room.waitingControllerPolls.delete(waiter);
+        room.httpControllers.set(clientId, Date.now());
+        if (!res.headersSent) {
+          res.json({
+            ok: true,
+            roomId,
+            hostOnline: isHostOnline(room),
+            controllerCount: getControllerCount(room),
+            state: room.state,
+            version: room.version,
+          });
+        }
+      }, LONG_POLL_TIMEOUT_MS),
+    };
+
+    room.waitingControllerPolls.add(waiter);
+    req.on('close', () => {
+      if (room.waitingControllerPolls.delete(waiter)) {
+        clearTimeout(waiter.timer);
+        room.httpControllers.set(clientId, Date.now());
+      }
     });
   });
 
@@ -419,9 +616,22 @@ async function startServer(): Promise<void> {
       return;
     }
     const room = rooms.get(roomId);
-    if (room && room.httpControllers.delete(clientId)) {
-      broadcastPresence(room);
-      scheduleCleanupIfEmpty(room);
+    if (room) {
+      let removed = room.httpControllers.delete(clientId);
+      for (const waiter of Array.from(room.waitingControllerPolls)) {
+        if (waiter.clientId === clientId) {
+          room.waitingControllerPolls.delete(waiter);
+          clearTimeout(waiter.timer);
+          if (!waiter.res.headersSent) {
+            waiter.res.json({ ok: true, version: room.version });
+          }
+          removed = true;
+        }
+      }
+      if (removed) {
+        broadcastPresence(room);
+        scheduleCleanupIfEmpty(room);
+      }
     }
     res.json({ ok: true });
   });
@@ -565,9 +775,11 @@ async function startServer(): Promise<void> {
         const state = msg.state as RemoteStageState | undefined;
         if (!state || typeof state !== 'object') return;
         room.state = state;
+        room.version += 1;
         for (const ctrl of room.controllers) {
           sendJson(ctrl, { type: 'state', state });
         }
+        flushWaitingControllerPolls(room);
         return;
       }
 

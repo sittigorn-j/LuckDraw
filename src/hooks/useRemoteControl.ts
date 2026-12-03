@@ -143,8 +143,9 @@ export function useRemoteHost(options: {
     const clientId = clientIdRef.current;
     let disposed = false;
     let reconnectTimer: number | null = null;
-    let pollTimer: number | null = null;
+    let pollRetryTimer: number | null = null;
     let p2pRetryTimer: number | null = null;
+    let pollAbort: AbortController | null = null;
     let attempt = 0;
     let p2pAttempt = 0;
     let hostPeer: Peer | null = null;
@@ -288,7 +289,7 @@ export function useRemoteHost(options: {
               } catch {
                 // Ignore
               }
-              const delay = Math.min(6000, 1800 * Math.pow(1.3, p2pAttempt));
+              const delay = Math.min(8000, 2200 * Math.pow(1.3, p2pAttempt));
               p2pAttempt += 1;
               if (p2pRetryTimer !== null) window.clearTimeout(p2pRetryTimer);
               p2pRetryTimer = window.setTimeout(setupPeer, delay);
@@ -298,6 +299,19 @@ export function useRemoteHost(options: {
       } catch {
         if (!disposed) {
           setP2pConnected(false);
+        }
+      }
+    };
+
+    const processCommands = (commands: unknown) => {
+      if (!Array.isArray(commands)) return;
+      for (const item of commands) {
+        if (item && typeof item === 'object') {
+          const cmdObj = item as Record<string, unknown>;
+          handleIncomingCommand(
+            cmdObj.command as RemoteCommandType | undefined,
+            typeof cmdObj.actionId === 'string' ? cmdObj.actionId : ''
+          );
         }
       }
     };
@@ -328,17 +342,7 @@ export function useRemoteHost(options: {
           if (typeof data.controllerCount === 'number') {
             setServerControllerCount(data.controllerCount);
           }
-          if (Array.isArray(data.commands)) {
-            for (const item of data.commands) {
-              if (item && typeof item === 'object') {
-                const cmdObj = item as Record<string, unknown>;
-                handleIncomingCommand(
-                  cmdObj.command as RemoteCommandType | undefined,
-                  typeof cmdObj.actionId === 'string' ? cmdObj.actionId : ''
-                );
-              }
-            }
-          }
+          processCommands(data.commands);
         } else {
           setHttpConnected(false);
           setHttpError(
@@ -369,14 +373,34 @@ export function useRemoteHost(options: {
       void syncHostHttp();
     };
 
-    const scheduleHttpPoll = () => {
+    const runHostCommandLongPoll = async () => {
       if (disposed) return;
-      const wsOpen = Boolean(wsRef.current && wsRef.current.readyState === WebSocket.OPEN);
-      const delay = wsOpen ? 2400 : 450;
-      pollTimer = window.setTimeout(async () => {
-        await syncHostHttp();
-        scheduleHttpPoll();
-      }, delay);
+      pollAbort = new AbortController();
+      try {
+        const res = await fetch(
+          `/api/remote/host-poll?roomId=${encodeURIComponent(normalizedRoom)}&clientId=${encodeURIComponent(clientId)}&wait=1`,
+          { cache: 'no-store', signal: pollAbort.signal }
+        );
+        const data = await parseJsonResponse(res);
+        if (disposed) return;
+        if (res.ok && data.ok) {
+          setHttpConnected(true);
+          setHttpError(null);
+          if (typeof data.controllerCount === 'number') {
+            setServerControllerCount(data.controllerCount);
+          }
+          processCommands(data.commands);
+          void runHostCommandLongPoll();
+        } else {
+          setHttpConnected(false);
+          pollRetryTimer = window.setTimeout(() => void runHostCommandLongPoll(), 1200);
+        }
+      } catch (err) {
+        if (disposed) return;
+        if (err instanceof DOMException && err.name === 'AbortError') return;
+        setHttpConnected(false);
+        pollRetryTimer = window.setTimeout(() => void runHostCommandLongPoll(), 1500);
+      }
     };
 
     const connectWs = () => {
@@ -425,13 +449,13 @@ export function useRemoteHost(options: {
           }
           if (disposed) return;
           setWsConnected(false);
-          const delay = Math.min(5000, 1000 * Math.pow(1.4, attempt));
+          const delay = Math.min(6000, 1200 * Math.pow(1.4, attempt));
           attempt += 1;
           reconnectTimer = window.setTimeout(connectWs, delay);
         };
 
         ws.onerror = () => {
-          // HTTP + PeerJS remain active
+          // HTTP Long-Poll + PeerJS remain active
         };
       } catch {
         if (!disposed) {
@@ -452,7 +476,7 @@ export function useRemoteHost(options: {
 
     setupPeer();
     void syncHostHttp().then(() => {
-      scheduleHttpPoll();
+      void runHostCommandLongPoll();
     });
     connectWs();
 
@@ -461,8 +485,9 @@ export function useRemoteHost(options: {
       window.removeEventListener('beforeunload', handleBeforeUnload);
       triggerSyncRef.current = null;
       if (reconnectTimer !== null) window.clearTimeout(reconnectTimer);
-      if (pollTimer !== null) window.clearTimeout(pollTimer);
+      if (pollRetryTimer !== null) window.clearTimeout(pollRetryTimer);
       if (p2pRetryTimer !== null) window.clearTimeout(p2pRetryTimer);
+      pollAbort?.abort();
 
       const ws = wsRef.current;
       wsRef.current = null;
@@ -548,8 +573,10 @@ export function useRemoteController(roomId: string) {
   const wsRef = useRef<WebSocket | null>(null);
   const p2pConnRef = useRef<DataConnection | null>(null);
   const feedbackTimerRef = useRef<number | null>(null);
-  const pollInFlightRef = useRef(false);
   const lastStateUpdatedAtRef = useRef(0);
+  const serverHostOnlineRef = useRef(false);
+
+  serverHostOnlineRef.current = serverHostOnline;
 
   const isConnected = wsConnected || httpConnected || p2pPeerOpen || p2pHostOnline;
   const hostOnline = serverHostOnline || p2pHostOnline;
@@ -590,11 +617,16 @@ export function useRemoteController(roomId: string) {
     const clientId = clientIdRef.current;
     let disposed = false;
     let reconnectTimer: number | null = null;
-    let pollTimer: number | null = null;
+    let pollRetryTimer: number | null = null;
+    let p2pStartTimer: number | null = null;
     let p2pRetryTimer: number | null = null;
     let p2pHeartbeatTimer: number | null = null;
+    let pollAbort: AbortController | null = null;
     let attempt = 0;
+    let lastServerVersion = 0;
     let ctrlPeer: Peer | null = null;
+    let p2pConnecting = false;
+    let p2pStarted = false;
 
     const applyStageState = (nextState: unknown) => {
       if (!nextState || typeof nextState !== 'object') {
@@ -610,7 +642,7 @@ export function useRemoteController(roomId: string) {
     };
 
     const scheduleP2pConnect = (delayMs: number) => {
-      if (disposed) return;
+      if (disposed || serverHostOnlineRef.current) return;
       if (p2pRetryTimer !== null) window.clearTimeout(p2pRetryTimer);
       p2pRetryTimer = window.setTimeout(() => {
         connectP2pHost();
@@ -618,15 +650,26 @@ export function useRemoteController(roomId: string) {
     };
 
     const connectP2pHost = () => {
-      if (disposed || !ctrlPeer || ctrlPeer.destroyed || ctrlPeer.disconnected) return;
+      if (
+        disposed ||
+        serverHostOnlineRef.current ||
+        !ctrlPeer ||
+        ctrlPeer.destroyed ||
+        ctrlPeer.disconnected ||
+        p2pConnecting
+      ) {
+        return;
+      }
       if (p2pConnRef.current && p2pConnRef.current.open) return;
 
+      p2pConnecting = true;
       try {
         const conn = ctrlPeer.connect(getHostPeerId(normalized), { reliable: true });
         p2pConnRef.current = conn;
 
         const openTimeout = window.setTimeout(() => {
           if (!disposed && p2pConnRef.current === conn && !conn.open) {
+            p2pConnecting = false;
             try {
               conn.close();
             } catch {
@@ -634,12 +677,13 @@ export function useRemoteController(roomId: string) {
             }
             p2pConnRef.current = null;
             setP2pHostOnline(false);
-            scheduleP2pConnect(2000);
+            scheduleP2pConnect(2500);
           }
-        }, 5500);
+        }, 7000);
 
         conn.on('open', () => {
           window.clearTimeout(openTimeout);
+          p2pConnecting = false;
           if (disposed) {
             conn.close();
             return;
@@ -674,17 +718,19 @@ export function useRemoteController(roomId: string) {
 
         const handleClose = () => {
           window.clearTimeout(openTimeout);
+          p2pConnecting = false;
           if (p2pConnRef.current === conn) {
             p2pConnRef.current = null;
           }
           if (!disposed) {
             setP2pHostOnline(false);
-            scheduleP2pConnect(1800);
+            scheduleP2pConnect(2500);
           }
         };
         conn.on('close', handleClose);
         conn.on('error', handleClose);
       } catch {
+        p2pConnecting = false;
         if (!disposed) {
           setP2pHostOnline(false);
           scheduleP2pConnect(2500);
@@ -692,8 +738,9 @@ export function useRemoteController(roomId: string) {
       }
     };
 
-    const setupCtrlPeer = () => {
-      if (disposed) return;
+    const ensurePeerFallbackStarted = () => {
+      if (disposed || p2pStarted || serverHostOnlineRef.current) return;
+      p2pStarted = true;
       try {
         const peer = new Peer({ debug: 0 });
         ctrlPeer = peer;
@@ -721,6 +768,7 @@ export function useRemoteController(roomId: string) {
           if (disposed) return;
           const errType = (err as { type?: string })?.type;
           if (errType === 'peer-unavailable') {
+            p2pConnecting = false;
             if (p2pConnRef.current) {
               try {
                 p2pConnRef.current.close();
@@ -730,7 +778,7 @@ export function useRemoteController(roomId: string) {
               p2pConnRef.current = null;
             }
             setP2pHostOnline(false);
-            scheduleP2pConnect(2000);
+            scheduleP2pConnect(2500);
           }
         });
 
@@ -743,10 +791,8 @@ export function useRemoteController(roomId: string) {
             } catch {
               // Ignore
             }
-          } else if (peer.open) {
-            connectP2pHost();
           }
-        }, 4500);
+        }, 6000);
       } catch {
         if (!disposed) {
           setP2pPeerOpen(false);
@@ -754,54 +800,58 @@ export function useRemoteController(roomId: string) {
       }
     };
 
-    const pollHttp = async () => {
-      if (disposed || pollInFlightRef.current) return;
-      pollInFlightRef.current = true;
+    const runControllerLongPoll = async () => {
+      if (disposed) return;
+      pollAbort = new AbortController();
+      const waitFlag = lastServerVersion > 0 ? '&wait=1' : '';
       try {
         const res = await fetch(
-          `/api/remote/controller-poll?roomId=${encodeURIComponent(normalized)}&clientId=${encodeURIComponent(clientId)}`,
-          { cache: 'no-store' }
+          `/api/remote/controller-poll?roomId=${encodeURIComponent(normalized)}&clientId=${encodeURIComponent(clientId)}&sinceVersion=${lastServerVersion}${waitFlag}`,
+          { cache: 'no-store', signal: pollAbort.signal }
         );
         const data = await parseJsonResponse(res);
         if (disposed) return;
         if (res.ok && data.ok) {
           setHttpConnected(true);
           setHttpError(null);
-          setServerHostOnline(Boolean(data.hostOnline));
+          if (typeof data.version === 'number') {
+            lastServerVersion = data.version;
+          }
+          const online = Boolean(data.hostOnline);
+          setServerHostOnline(online);
           if (typeof data.controllerCount === 'number') {
             setServerControllerCount(data.controllerCount);
           }
           if (data.state) {
             applyStageState(data.state);
           }
+          if (!online && !p2pStarted && p2pStartTimer === null) {
+            p2pStartTimer = window.setTimeout(() => {
+              p2pStartTimer = null;
+              ensurePeerFallbackStarted();
+            }, 900);
+          }
+          void runControllerLongPoll();
         } else {
           setHttpConnected(false);
           if (typeof data.message === 'string') {
             setHttpError(data.message);
           }
+          ensurePeerFallbackStarted();
+          pollRetryTimer = window.setTimeout(() => void runControllerLongPoll(), 1200);
         }
       } catch (err) {
-        if (!disposed) {
-          setHttpConnected(false);
-          if (err instanceof Error && err.message === 'NON_JSON_RESPONSE') {
-            setHttpError('ลิงก์นี้ติดสิทธิ์การเข้าถึงหรือเปิดคนละโดเมนกับหน้าเวที (กรุณาใช้ Shared App URL เดียวกันทั้ง 2 เครื่อง)');
-          } else {
-            setHttpError('ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์ได้ กรุณาตรวจสอบอินเทอร์เน็ต');
-          }
+        if (disposed) return;
+        if (err instanceof DOMException && err.name === 'AbortError') return;
+        setHttpConnected(false);
+        if (err instanceof Error && err.message === 'NON_JSON_RESPONSE') {
+          setHttpError('ลิงก์นี้ติดสิทธิ์การเข้าถึงหรือเปิดคนละโดเมนกับหน้าเวที (กำลังเชื่อมตรง P2P)');
+        } else {
+          setHttpError('ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์ได้ กรุณาตรวจสอบอินเทอร์เน็ต');
         }
-      } finally {
-        pollInFlightRef.current = false;
+        ensurePeerFallbackStarted();
+        pollRetryTimer = window.setTimeout(() => void runControllerLongPoll(), 1500);
       }
-    };
-
-    const scheduleHttpPoll = () => {
-      if (disposed) return;
-      const wsOpen = Boolean(wsRef.current && wsRef.current.readyState === WebSocket.OPEN);
-      const delay = wsOpen ? 2800 : 500;
-      pollTimer = window.setTimeout(async () => {
-        await pollHttp();
-        scheduleHttpPoll();
-      }, delay);
     };
 
     const connectWs = () => {
@@ -837,12 +887,19 @@ export function useRemoteController(roomId: string) {
           }
 
           if (msg.type === 'joined') {
-            setServerHostOnline(Boolean(msg.hostOnline));
+            const online = Boolean(msg.hostOnline);
+            setServerHostOnline(online);
             if (typeof msg.controllerCount === 'number') {
               setServerControllerCount(msg.controllerCount);
             }
             if (msg.state) {
               applyStageState(msg.state);
+            }
+            if (!online && !p2pStarted && p2pStartTimer === null) {
+              p2pStartTimer = window.setTimeout(() => {
+                p2pStartTimer = null;
+                ensurePeerFallbackStarted();
+              }, 900);
             }
           } else if (msg.type === 'presence') {
             setServerHostOnline(Boolean(msg.hostOnline));
@@ -867,13 +924,13 @@ export function useRemoteController(roomId: string) {
           }
           if (disposed) return;
           setWsConnected(false);
-          const delay = Math.min(5000, 1000 * Math.pow(1.4, attempt));
+          const delay = Math.min(6000, 1200 * Math.pow(1.4, attempt));
           attempt += 1;
           reconnectTimer = window.setTimeout(connectWs, delay);
         };
 
         ws.onerror = () => {
-          // HTTP + PeerJS remain active
+          // HTTP Long-Poll + PeerJS remain active
         };
       } catch {
         if (!disposed) {
@@ -883,18 +940,17 @@ export function useRemoteController(roomId: string) {
       }
     };
 
-    setupCtrlPeer();
-    void pollHttp().then(() => {
-      scheduleHttpPoll();
-    });
+    void runControllerLongPoll();
     connectWs();
 
     return () => {
       disposed = true;
       if (reconnectTimer !== null) window.clearTimeout(reconnectTimer);
-      if (pollTimer !== null) window.clearTimeout(pollTimer);
+      if (pollRetryTimer !== null) window.clearTimeout(pollRetryTimer);
+      if (p2pStartTimer !== null) window.clearTimeout(p2pStartTimer);
       if (p2pRetryTimer !== null) window.clearTimeout(p2pRetryTimer);
       if (p2pHeartbeatTimer !== null) window.clearInterval(p2pHeartbeatTimer);
+      pollAbort?.abort();
 
       const ws = wsRef.current;
       wsRef.current = null;
@@ -976,50 +1032,47 @@ export function useRemoteController(roomId: string) {
       const actionId = `cmd-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
       setPendingActionId(actionId);
 
-      let sentOverAnyFastChannel = false;
+      // 1. Prefer server relay when server sees host online (instant WS or immediate HTTP POST)
+      if (serverHostOnline) {
+        const ws = wsRef.current;
+        if (ws && ws.readyState === WebSocket.OPEN) {
+          try {
+            ws.send(JSON.stringify({ type: 'remote:command', command, actionId }));
+            if (httpConnected) {
+              window.setTimeout(() => {
+                setPendingActionId((cur) => {
+                  if (cur === actionId) {
+                    void sendCommandViaHttp(normalized, command, actionId);
+                  }
+                  return cur;
+                });
+              }, 350);
+            }
+            window.setTimeout(() => {
+              setPendingActionId((cur) => (cur === actionId ? null : cur));
+            }, 600);
+            return true;
+          } catch {
+            // Fall through to HTTP POST immediately
+          }
+        }
 
-      // 1. Send via direct PeerJS WebRTC DataChannel when open
+        void sendCommandViaHttp(normalized, command, actionId);
+        return true;
+      }
+
+      // 2. Fallback to direct PeerJS WebRTC DataChannel
       const p2pConn = p2pConnRef.current;
       if (p2pConn && p2pConn.open) {
         try {
           p2pConn.send({ type: 'remote:command', command, actionId });
-          sentOverAnyFastChannel = true;
-        } catch {
-          // Ignore and rely on WS/HTTP
-        }
-      }
-
-      // 2. Also send via server WebSocket / HTTP when server sees host online
-      const ws = wsRef.current;
-      if (serverHostOnline && ws && ws.readyState === WebSocket.OPEN) {
-        try {
-          ws.send(JSON.stringify({ type: 'remote:command', command, actionId }));
-          sentOverAnyFastChannel = true;
+          window.setTimeout(() => {
+            setPendingActionId((cur) => (cur === actionId ? null : cur));
+          }, 350);
+          return true;
         } catch {
           // Fall through
         }
-      }
-
-      if (sentOverAnyFastChannel) {
-        if (serverHostOnline && httpConnected) {
-          window.setTimeout(() => {
-            setPendingActionId((cur) => {
-              if (cur === actionId) {
-                void sendCommandViaHttp(normalized, command, actionId);
-              }
-              return cur;
-            });
-          }, 800);
-        }
-        window.setTimeout(() => {
-          setPendingActionId((cur) => (cur === actionId ? null : cur));
-        }, 2200);
-        return true;
-      }
-
-      if (serverHostOnline) {
-        void sendCommandViaHttp(normalized, command, actionId);
-        return true;
       }
 
       setPendingActionId(null);
